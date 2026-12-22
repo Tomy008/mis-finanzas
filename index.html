@@ -21,7 +21,7 @@ mov/{id}: {tipo:'gasto'|'ingreso'|'aporte'|'abono'|'pagotarjeta', monto, fecha, 
 obj/{id}: {nombre, tipo:'ahorro'|'emergencia'|'bolsa', hist:{'AAAA-MM':pct}, desde, hasta, cat, metaTotal, inicial, orden}
 deuda/{id}: {nombre, saldo, interes(% mensual), modo:'pct'|'plazo', hist:{'AAAA-MM':pct}, plazo, dia, desde, hasta}
 fijo/{id}: {nombre, monto, dia, cat, medio, desde, hasta, omitir:{'AAAA-MM':true}}
-limite/{categoria}: {monto}   espera/{id}: {nombre, precio, creado, estado:'esperando'|'comprado'|'descartado'}
+fijo/manejo es la cuota de manejo de la tarjeta. reglas.inicio es el primer mes que cuenta: lo anterior es de prueba.
 cfg/ajustes: {reglas, tarjeta:{activa,nombre,corte,pago,cupo}, cats:[{id,n,i}], medios:[{id,n,i}], tema, modo, cierreVisto} -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
 <symbol id="i-house" viewBox="0 0 256 256"><path d="M222.14,105.85l-80-80a20,20,0,0,0-28.28,0l-80,80A19.86,19.86,0,0,0,28,120v96a12,12,0,0,0,12,12h64a12,12,0,0,0,12-12V164h24v52a12,12,0,0,0,12,12h64a12,12,0,0,0,12-12V120A19.86,19.86,0,0,0,222.14,105.85ZM204,204H164V152a12,12,0,0,0-12-12H104a12,12,0,0,0-12,12v52H52V121.65l76-76,76,76Z"/></symbol>

@@ -6,7 +6,7 @@
     fijosDesdeInicio: true,                      // descontar los fijos desde el día 1
     tarjetaAlComprar: true,                      // la compra con tarjeta baja el disponible ese día
     arrastrarSobrante: false,                    // lo que sobra o falta pasa al mes siguiente
-    avisos: [70, 90, 100], esperaHoras: 48
+    inicio: '2027-01'                            // primer mes que cuenta: lo anterior es de prueba
   };
   const dos = n => String(n).padStart(2, '0');
   const mesDe = f => f.slice(0, 7);
@@ -25,10 +25,14 @@
 
   const reglasDe = D => ({ ...REGLAS, ...((D.cfg && D.cfg.reglas) || {}) });
 
+  /* Lo registrado antes del mes de inicio es de prueba: se ve en su mes y no existe para los siguientes. */
+  const enPrueba = (D, m) => m < reglasDe(D).inicio;
+  const reales = (D, m) => { const i = reglasDe(D).inicio; return m < i || !D.mov.some(x => mesDe(x.fecha) < i) ? D : { ...D, mov: D.mov.filter(x => mesDe(x.fecha) >= i) }; };
+
   /* ---------- deudas ---------- */
   function abonosDe(D, d, m) { return suma(D.mov.filter(x => x.tipo === 'abono' && x.deudaId === d.id && mesDe(x.fecha) === m), x => x.monto); }
   function saldoInicio(D, d, m) {
-    let s = d.saldo, k = d.desde; const r = (d.interes || 0) / 100;
+    const i = reglasDe(D).inicio, r = (d.interes || 0) / 100; let s = d.saldo, k = m >= i && d.desde < i ? i : d.desde;
     while (k < m && s > 0) { s = Math.max(0, s - abonosDe(D, d, k)); s = Math.round(s * (1 + r)); k = sumaMes(k, 1); }
     return s;
   }
@@ -65,6 +69,7 @@
 
   /* ---------- el mes ---------- */
   function mes(D, m, hoyF, prof) {
+    D = reales(D, m); const prueba = enPrueba(D, m);
     const R = reglasDe(D), H = hoyF || hoy(), act = mesDe(H);
     const M = D.mov.filter(x => mesDe(x.fecha) === m);
     const recibido = suma(M.filter(x => x.tipo === 'ingreso'), x => x.monto);
@@ -96,19 +101,19 @@
     const prom = ingresoPromedio(D, m);
     const deudas = D.deuda.filter(d => activo(d, m)).map(d => {
       const ini = saldoInicio(D, d, m), abonado = abonosDe(D, d, m), saldo = Math.max(0, ini - abonado);
-      const cuota = cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
+      const cuota = prueba ? 0 : cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
       const vence = d.dia ? fecha(m, d.dia) : fecha(m, 31);
-      const vencida = d.modo === 'plazo' && d.plazo < H && saldo > 0;
+      const vencida = !prueba && d.modo === 'plazo' && d.plazo < H && saldo > 0;
       const atrasada = !vencida && m === act && !!d.dia && falta > 0 && H > vence;
-      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, proy: prof ? null : proyectar(D, d, m, base, prom) };
+      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, proy: prof || prueba ? null : proyectar(D, d, m, base, prom) };
     }).filter(x => x.ini > 0 || x.abonado > 0);
 
-    const fijos = D.fijo.filter(f => activo(f, m) && !(f.omitir && f.omitir[m])).map(f => {
-      const pagos = gastosM.filter(g => g.fijoId === f.id), vence = fecha(m, f.dia || 1);
-      return { f, pagado: pagos.length > 0, pago: suma(pagos, g => g.monto), vence, vencido: !pagos.length && m === act && vence < H };
+    const mF = prueba ? R.inicio : m, fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m])).map(f => {
+      const pagos = gastosM.filter(g => g.fijoId === f.id), vence = fecha(mF, f.dia || 1);
+      return { f, pagado: pagos.length > 0, pago: suma(pagos, g => g.monto), vence, vencido: !prueba && !pagos.length && m === act && vence < H };
     }).sort((a, b) => a.vence < b.vence ? -1 : 1);
-    const fijosPend = suma(fijos.filter(x => !x.pagado), x => x.f.monto);
-    const fijosTotal = suma(fijos, x => x.pagado ? x.pago : x.f.monto);
+    const fijosPend = prueba ? 0 : suma(fijos.filter(x => !x.pagado), x => x.f.monto);
+    const fijosTotal = prueba ? 0 : suma(fijos, x => x.pagado ? x.pago : x.f.monto);
 
     const pagosTarjeta = R.tarjetaAlComprar ? 0 : suma(M.filter(x => x.tipo === 'pagotarjeta'), x => x.monto);
     const gastado = suma(gastosM.filter(cuenta), g => g.monto) - deBolsas + pagosTarjeta;
@@ -125,16 +130,11 @@
 
     const porCat = {}; for (const g of gastosM) porCat[g.cat] = (porCat[g.cat] || 0) + g.monto;
     const porMarca = { necesidad: 0, gusto: 0, impulso: 0 }; for (const g of gastosM) if (g.marca in porMarca) porMarca[g.marca] += g.monto;
-    const limites = D.limite.filter(l => l.monto > 0).map(l => {
-      const usado = porCat[l.id] || 0, p = usado / l.monto * 100;
-      return { cat: l.id, monto: l.monto, usado, p, nivel: R.avisos.filter(a => p >= a).length };
-    }).sort((a, b) => b.p - a.p);
-
     return {
-      m, hoy: H, actual: m === act, futuro: m > act, base, recibido, arrastre, objetivos, deudas, fijos, fijosPend, fijosTotal,
+      m, hoy: H, prueba, actual: m === act, futuro: m > act, base, recibido, arrastre, objetivos, deudas, fijos, fijosPend, fijosTotal,
       gastado, gastoTotal: suma(gastosM, g => g.monto), gastadoHoy: suma(gastosM.filter(g => g.fecha === H), g => g.monto),
       rObj, rDeu, rFij: R.fijosDesdeInicio ? fijosPend : 0, libre, diario, dias, exceso: libre < 0 ? -libre : 0,
-      compromisos, pctComp, sumaPct, porCat, porMarca, limites, prom, nMov: M.length,
+      compromisos, pctComp, sumaPct, porCat, porMarca, prom, nMov: M.length,
       aportado: suma(M.filter(x => x.tipo === 'aporte'), x => x.monto), abonado: suma(M.filter(x => x.tipo === 'abono'), x => x.monto),
       pctGastado: base > 0 ? gastado / base * 100 : 0
     };
@@ -157,7 +157,7 @@
 
   /* ---------- tarjeta: control, no deuda ---------- */
   function tarjeta(D, H) {
-    const t = D.cfg && D.cfg.tarjeta; if (!t || !t.activa) return null;
+    const t = D.cfg && D.cfg.tarjeta; if (!t || !t.activa) return null; D = reales(D, mesDe(H));
     const compras = D.mov.filter(x => x.tipo === 'gasto' && x.medio === 'tarjeta'), pagado = suma(D.mov.filter(x => x.tipo === 'pagotarjeta'), x => x.monto);
     const total = suma(compras, x => x.monto) - pagado, listo = !!(t.corte && t.pago);
     if (!listo) return { t, listo, total: Math.max(0, total), extracto: 0, ciclo: Math.max(0, total) };
@@ -170,24 +170,22 @@
   }
 
   /* ---------- avisos ---------- */
-  function avisos(D, c, H, ahoraMs) {
-    const l = [], R = reglasDe(D);
+  function avisos(D, c, H) {
+    const l = [];
     if (c.actual) {
       if (c.base > 0 && c.pctComp > 100) l.push({ t: 'sobre', n: 3, exceso: c.compromisos - c.base });
       else if (c.sumaPct > 100) l.push({ t: 'sobrepct', n: 3 });
       for (const x of c.deudas) if (x.vencida) l.push({ t: 'vencida', n: 3, x }); else if (x.atrasada) l.push({ t: 'atrasada', n: 2, x });
-      const k = tarjeta(D, H);
+      const k = c.prueba ? null : tarjeta(D, H);
       if (k && k.listo && k.extracto > 0 && (k.vencida || k.dias <= 5)) l.push({ t: 'tarjeta', n: k.vencida ? 3 : 2, k });
       for (const x of c.fijos) if (x.vencido) l.push({ t: 'fijo', n: 1, x });
-      for (const x of c.limites) if (x.nivel) l.push({ t: 'limite', n: x.nivel, x });
     }
-    for (const e of D.espera) if (e.estado === 'esperando' && ahoraMs >= e.creado + R.esperaHoras * 36e5) l.push({ t: 'espera', n: 1, e });
     return l.sort((a, b) => b.n - a.n);
   }
 
   /* ---------- cierre ---------- */
   function cierre(D, m, H) {
-    const c = mes(D, m, H), a = mes(D, sumaMes(m, -1), H);
+    const ant = sumaMes(m, -1), c = mes(D, m, H), a = mes(enPrueba(D, m) || !enPrueba(D, ant) ? D : { ...D, mov: [] }, ant, H);
     const cats = [...new Set([...Object.keys(c.porCat), ...Object.keys(a.porCat)])].map(k => ({ cat: k, v: c.porCat[k] || 0, antes: a.porCat[k] || 0 })).sort((x, y) => y.v - x.v || y.antes - x.antes);
     const mil = x => Math.max(1000, Math.round(x / 1000) * 1000);
     let ajuste = null;
@@ -195,15 +193,16 @@
     const imp = {}; for (const g of D.mov) if (g.tipo === 'gasto' && g.marca === 'impulso' && mesDe(g.fecha) === m) (imp[g.cat] = imp[g.cat] || { v: 0, n: 0 }, imp[g.cat].v += g.monto, imp[g.cat].n++);
     const ti = Object.entries(imp).sort((x, y) => y[1].v - x[1].v)[0];
     const ahorro = c.objetivos.find(o => o.o.tipo !== 'bolsa');
-    if (c.base > 0 && c.libre >= c.base * .04 && cumplio && ahorro && c.pctComp < 95) {
+    if (c.prueba) ajuste = null;
+    else if (c.base > 0 && c.libre >= c.base * .04 && cumplio && ahorro && c.pctComp < 95) {
       const mas = Math.max(1, Math.min(5, Math.floor(c.libre / c.base * 50)));
       ajuste = { tipo: 'pct', obj: ahorro.o, de: ahorro.pct, a: ahorro.pct + mas, sobra: c.libre };
-    } else if (ti && c.base > 0 && ti[1].v >= c.base * .05) ajuste = { tipo: 'impulso', cat: ti[0], v: ti[1].v, n: ti[1].n, limite: mil(c.porCat[ti[0]] - ti[1].v / 2) };
-    else if (sube) ajuste = { tipo: 'sube', cat: sube.cat, v: sube.v, antes: sube.antes, limite: mil(sube.antes) };
-    else { const g = cats.find(x => x.v > 0 && !c.fijos.some(f => f.f.cat === x.cat)); if (g) ajuste = { tipo: 'mayor', cat: g.cat, v: g.v, limite: mil(g.v * .85) }; }
+    } else if (ti && c.base > 0 && ti[1].v >= c.base * .05) ajuste = { tipo: 'impulso', cat: ti[0], v: ti[1].v, n: ti[1].n, tope: mil(c.porCat[ti[0]] - ti[1].v / 2) };
+    else if (sube) ajuste = { tipo: 'sube', cat: sube.cat, v: sube.v, antes: sube.antes, tope: mil(sube.antes) };
+    else { const g = cats.find(x => x.v > 0 && !c.fijos.some(f => f.f.cat === x.cat)); if (g) ajuste = { tipo: 'mayor', cat: g.cat, v: g.v, tope: mil(g.v * .85) }; }
     return { c, a, cats, ajuste, hayAntes: a.nMov > 0 };
   }
 
-  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre };
+  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre };
   if (typeof module !== 'undefined') module.exports = raiz.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

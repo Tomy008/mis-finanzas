@@ -1,7 +1,7 @@
 const C=require('../calc.js');let ok=0,mal=0;
 const eq=(n,a,b)=>{if(JSON.stringify(a)===JSON.stringify(b))ok++;else{mal++;console.log('FALLA',n,'obtuve',a,'esperaba',b)}};
 let id=0;const mv=(tipo,monto,fecha,x={})=>({id:'m'+(++id),tipo,monto,fecha,cat:'comida',marca:'gusto',medio:'debito',...x});
-const V=()=>({mov:[],obj:[],deuda:[],fijo:[],limite:[],espera:[],cfg:{}});
+const V=()=>({mov:[],obj:[],deuda:[],fijo:[],cfg:{}});
 const O=(id,pct,x={})=>({id,nombre:id,tipo:'ahorro',hist:{'2027-01':pct},desde:'2027-01',...x});
 // base del boceto
 let D=V();D.obj=[O('aho',10),O('eme',5,{tipo:'emergencia',metaTotal:3e6}),O('rec',10,{tipo:'bolsa',cat:'rec'})];
@@ -44,8 +44,22 @@ let k=C.tarjeta(T,'2027-01-25');eq('extracto',[k.extracto,k.ciclo,k.limite,k.dia
 T.mov.push(mv('pagotarjeta',96400,'2027-01-26'));eq('pago tarjeta no es gasto',C.mes(T,'2027-01','2027-01-26').libre,873600);eq('extracto pagado',C.tarjeta(T,'2027-01-26').extracto,0);eq('vencida t',C.tarjeta({...T,mov:T.mov.slice(0,3)},'2027-01-31').vencida,true);
 T.cfg.reglas={tarjetaAlComprar:false};eq('regla al pagar',C.mes(T,'2027-01','2027-01-26').libre,903600);
 let T2=V();T2.cfg={tarjeta:{activa:true,corte:25,pago:5}};T2.mov=[mv('gasto',1000,'2027-01-20',{medio:'tarjeta'})];eq('pago mes siguiente',C.tarjeta(T2,'2027-01-26').limite,'2027-02-05');
-// limites
-let B=V();B.limite=[{id:'comida',monto:100000}];for(const[v,n]of[[69000,0],[70000,1],[90000,2],[100000,3]])eq('limite '+v,C.mes({...B,mov:[mv('gasto',v,'2027-01-03')]},'2027-01','2027-01-13').limites[0].nivel,n);
+// corte 15 y pago 4: lo de enero se paga el 4 de febrero
+let TM=V();TM.cfg={tarjeta:{activa:true,corte:15,pago:4,cupo:8e5}};TM.mov=[mv('gasto',50000,'2027-01-15',{medio:'tarjeta'}),mv('gasto',70000,'2027-01-16',{medio:'tarjeta'})];
+k=C.tarjeta(TM,'2027-01-15');eq('día de corte',[k.extracto,k.ciclo,k.corte,k.proxPago],[0,120000,'2027-01-15','2027-02-04']);
+k=C.tarjeta(TM,'2027-01-30');eq('extracto cerrado',[k.extracto,k.ciclo,k.limite,k.dias,k.corte,k.proxPago],[50000,70000,'2027-02-04',5,'2027-02-15','2027-03-04']);
+eq('avisa 5 días antes',C.avisos(TM,C.mes(TM,'2027-01','2027-01-30'),'2027-01-30').some(a=>a.t==='tarjeta'),true);eq('no avisa a 6',C.avisos(TM,C.mes(TM,'2027-01','2027-01-29'),'2027-01-29').some(a=>a.t==='tarjeta'),false);
+eq('el día límite aún a tiempo',C.tarjeta(TM,'2027-02-04').vencida,false);eq('al otro día vencida',C.tarjeta(TM,'2027-02-05').vencida,true);
+// diciembre de prueba: no cuenta para nada desde enero
+let DP={...D,fijo:[...D.fijo,{id:'manejo',nombre:'Manejo',monto:12000,dia:15,cat:'otros',medio:'tarjeta',desde:'2027-01'}],deuda:[{id:'a',nombre:'A',saldo:800000,desde:'2026-12',modo:'pct',hist:{'2026-12':10},interes:2},{id:'b',nombre:'B',saldo:420000,desde:'2026-12',modo:'plazo',plazo:'2027-06-30',dia:28}],obj:[O('aho',10,{desde:'2026-12',hist:{'2026-12':10}})],cfg:{tarjeta:{activa:true,corte:15,pago:4},reglas:{arrastrarSobrante:true}}};
+const PR=[mv('gasto',45000,'2026-12-21',{medio:'tarjeta'}),mv('gasto',90000,'2026-12-05',{medio:'tarjeta'}),mv('ingreso',500000,'2026-12-22'),mv('aporte',50000,'2026-12-22',{objId:'aho'}),mv('abono',30000,'2026-12-23',{deudaId:'a'})],SP={...DP,mov:D.mov},CP={...DP,mov:[...PR,...D.mov]};
+let p=C.mes({...DP,mov:PR.slice(0,2)},'2026-12','2026-12-22');eq('prueba sin cuotas ni fijos',[p.prueba,p.compromisos,p.fijosPend,p.rDeu,p.gastoTotal],[true,0,0,0,135000]);eq('prueba lista fijos',p.fijos.map(x=>x.vencido),[false,false,false]);eq('prueba sin avisos',C.avisos(DP,p,'2026-12-31').length,0);
+for(const h of['2027-01-01','2027-01-13','2027-02-01'])for(const m of['2027-01','2027-02'])eq('enero limpio '+m+h,C.mes(CP,m,h),C.mes(SP,m,h));
+eq('tarjeta limpia',C.tarjeta(CP,'2027-01-15'),C.tarjeta(SP,'2027-01-15'));eq('deuda sin interés de diciembre',C.mes(CP,'2027-01','2027-01-13').deudas[0].ini,800000);eq('cuotas desde enero',C.mes(CP,'2027-01','2027-01-13').deudas[1].cuota,70000);
+eq('manejo en enero',C.mes(CP,'2027-01','2027-01-13').fijos.some(x=>x.f.id==='manejo'),true);eq('cierre no compara con la prueba',C.cierre(CP,'2027-01','2027-02-02').hayAntes,false);
+eq('manejo va al extracto',(()=>{const z=C.tarjeta({...SP,mov:[...SP.mov,mv('gasto',12000,'2027-01-15',{medio:'tarjeta',fijoId:'manejo',cat:'otros'})]},'2027-01-20');return z.extracto})(),12000);
+eq('manejo cobrado no cambia el libre',C.mes({...SP,mov:[...SP.mov,mv('gasto',12000,'2027-01-15',{medio:'tarjeta',fijoId:'manejo',cat:'otros'})]},'2027-01','2027-01-15').libre,C.mes(SP,'2027-01','2027-01-15').libre);
+eq('inicio se puede cambiar',C.mes({...DP,mov:PR,cfg:{reglas:{inicio:'2026-12'}}},'2026-12','2026-12-24').prueba,false);
 // serie termina en el libre de hoy
 let s=C.serie(D,'2027-01','2027-01-13');eq('serie hoy',Math.round(s.valores[12]),L);eq('serie n',s.valores.length,31);eq('serie fin',s.valores[30],0);
 eq('gasto desde emergencia',C.mes({...D,mov:[...D.mov,mv('gasto',30000,'2027-01-13',{origen:'eme'})]},'2027-01','2027-01-13').libre,L);
