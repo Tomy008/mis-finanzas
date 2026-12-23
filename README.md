@@ -6,7 +6,7 @@ Está hecha con HTML, CSS y JavaScript, sin librerías ni servidor.
 
 ## Privacidad
 
-Los datos se guardan en el teléfono, en IndexedDB. La app no los envía a ninguna parte: la política de seguridad de `index.html` bloquea toda conexión a otros sitios. Este repositorio contiene solo el código.
+Los datos se guardan en el teléfono, en IndexedDB. La app no los envía a ninguna parte. La política de seguridad de `index.html` solo permite conectarse a Google Sheets, y solo para leer, cuando la persona conecta su hoja desde Plan. El enlace de esa hoja se guarda en el teléfono y no va en este repositorio. Este repositorio contiene solo el código.
 
 Al borrar la app o los datos del sitio se pierden los registros. Para evitarlo está **Ajustes > Guardar copia de seguridad**. No subas esa copia a este repositorio, porque es público.
 
@@ -28,6 +28,7 @@ En GitHub, entra a **Settings > Pages**, elige **Deploy from a branch**, rama `m
 | `calc.js` | Los cálculos y las reglas, sin tocar la pantalla |
 | `app.js` | Pantallas, formularios y navegación |
 | `formas.js` | Montañas y gráficas generadas en SVG |
+| `hoja.js` | Lectura de una pestaña publicada de Google Sheets |
 | `almacen.js` | Guardado en el teléfono y archivos de copia |
 | `instalar.js` | Pantalla de instalación y registro del uso sin internet |
 | `sw.js` | Guarda la app para abrirla sin internet |
@@ -37,6 +38,7 @@ Antes de subir un cambio, corre las pruebas y actualiza la versión. Sin el segu
 
 ```
 node pruebas/calculo.test.js
+node pruebas/hoja.test.js
 node pruebas/version.js
 ```
 

@@ -203,6 +203,18 @@
     return { c, a, cats, ajuste, hayAntes: a.nMov > 0 };
   }
 
-  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre };
+  /* ---------- inversión ---------- */
+  /* D.inv guarda los bloques desde el mes ancla, uno por mes. La ganancia no es ingreso hasta que se registra un retiro. */
+  function inversion(D, H) {
+    const v = D.inv; if (!v || !v.url || !v.mes || !v.filas) return null; const R = reglasDe(D);
+    const lista = v.filas.map((f, i) => {
+      const m = sumaMes(v.mes, i), a = i ? v.filas[i - 1] : v.previa, copia = !!a && f.p !== 0 && a.p === f.p && a.u === f.u, vence = fecha(m, 30); // un bloque recién copiado trae los números del anterior
+      const movs = D.mov.filter(x => x.tipo === 'ingreso' && x.inv === m), retiro = suma(movs, x => x.monto);
+      return { m, deposito: f.d, usd: copia ? 0 : f.u, pesos: copia ? 0 : f.p, copia, vence, retiro, hecho: movs.length > 0 || !!(v.sinRetiro && v.sinRetiro[m]) };
+    }).filter(x => x.m >= R.inicio);
+    return { lista, camino: lista.find(x => !x.hecho && x.vence > H) || null, listas: lista.filter(x => !x.hecho && x.vence <= H && x.pesos > 0), ts: v.ts || 0, error: v.error || '' };
+  }
+
+  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion };
   if (typeof module !== 'undefined') module.exports = raiz.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

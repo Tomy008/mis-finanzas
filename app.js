@@ -24,7 +24,7 @@ const ICONOS = 'fork-knife coffee bus barbell confetti game-controller book-open
 const TEMAS = [['grafito', 'Grafito'], ['amanecer', 'Amanecer'], ['paramo', 'Páramo'], ['nevado', 'Nevado'], ['laguna', 'Laguna'], ['orquidea', 'Orquídea'], ['guayacan', 'Guayacán'], ['volcan', 'Volcán'], ['cafetal', 'Cafetal'], ['condor', 'Cóndor']];
 const MARCAS = [['necesidad', 'Necesidad'], ['gusto', 'Gusto'], ['impulso', 'Impulso']];
 
-const D = { mov: [], obj: [], deuda: [], fijo: [], cfg: {} };
+const D = { mov: [], obj: [], deuda: [], fijo: [], cfg: {}, inv: {} };
 const S = { vista: 'inicio', mes: C.mesDe(C.hoy()), filtro: 'todos', busca: '', dia: 0, orden: 'interes', avisos: false };
 const listo = new Set(); let db = null, fase = 'cargando', ultimo = '', previo = null, borrar = null;
 const cats = () => D.cfg.cats?.length ? D.cfg.cats : CATS, cat = id => cats().find(c => c.id === id) || CATS.find(c => c.id === id) || { id, n: id || 'Sin categoría', i: 'dots-three-circle' };
@@ -37,7 +37,7 @@ const ini = () => C.reglasDe(D).inicio, mesPlan = () => act() < ini() ? ini() : 
 
 /* ---------- guardado ---------- */
 const COL = ['mov', 'obj', 'deuda', 'fijo', 'cfg'];
-const leer = (c, id) => c === 'cfg' ? (Object.keys(D.cfg).length ? D.cfg : null) : D[c].find(x => x.id === id) || null;
+const leer = (c, id) => id === 'inversion' ? (D.inv.url ? D.inv : null) : c === 'cfg' ? (Object.keys(D.cfg).length ? D.cfg : null) : D[c].find(x => x.id === id) || null;
 const limpio = o => JSON.parse(JSON.stringify(o, (k, v) => v === undefined ? undefined : v));
 async function una(o, otra) {
   const r = db.doc(o.c + '/' + o.id);
@@ -52,6 +52,7 @@ async function escribir(ops, msg, sinVuelta) {
   catch (e) { avisar(e?.code === 'quota_exceeded' ? LOCAL ? 'El teléfono no tiene espacio. Libera algo e inténtalo otra vez.' : 'La base está llena. Exporta y borra datos viejos.' : LOCAL ? 'No se guardó. Revisa el espacio del teléfono.' : 'No se guardó. Revisa tu conexión.', ['Reintentar', () => escribir(ops, msg, sinVuelta)]); return false; }
 }
 const cfg = (p, msg) => escribir([{ c: 'cfg', id: 'ajustes', d: { ...D.cfg, ...p } }], msg);
+const guardaInv = (p, msg) => escribir([{ c: 'cfg', id: 'inversion', d: { ...D.inv, ...p } }], msg);
 const regla = (k, v) => cfg({ reglas: { ...(D.cfg.reglas || {}), [k]: v } });
 
 let tAviso; function avisar(t, acc) {
@@ -100,6 +101,7 @@ function textoAviso(a) {
     case 'atrasada': return ['calendar-blank', `La cuota de ${esc(x.d.nombre)} era el ${fLarga(x.vence)}`, `Faltan ${P(x.falta)}`, bt('abonar', 'Abonar', { c: 'c', id: x.d.id })];
     case 'tarjeta': return ['credit-card', a.k.vencida ? `El pago de ${esc(nTj())} venció el ${fLarga(a.k.limite)}` : `Paga ${esc(nTj())} hasta el ${fLarga(a.k.limite)}`, `${P(a.k.extracto)} del extracto${a.k.vencida ? '' : a.k.dias ? `, ${pl(a.k.dias, 'día')}` : ', es hoy'}`, bt('pagarTarjeta', 'Pagar', { c: 'c' })];
     case 'fijo': return ['receipt', x.f.medio === 'tarjeta' ? `¿Ya te cobraron ${esc(x.f.nombre)}?` : `¿Ya pagaste ${esc(x.f.nombre)}?`, `${P(x.f.monto)}, era el ${fLarga(x.vence)}`, bt('pagarFijo', 'Sí', { c: 'c', id: x.f.id })];
+    case 'ganancia': return ['chart-line-up', `Tu ganancia de ${nMes(x.m)} ya está`, `${P(x.pesos)}. Dime cuánto retiras`, bt('retirar', 'Retirar', { c: 'c', v: x.m })];
     case 'prueba': return ['flag-pennant', `${may(nMes(act()))} es de prueba`, `En ${nMes(ini())} empiezas de cero`, bt('borrarPruebas', 'Borrar', { c: 'c' })];
     case 'limpiar': return ['trash', `Queda${a.k === 1 ? '' : 'n'} ${pl(a.k, 'movimiento')} de prueba`, a.k === 1 ? 'No cuenta. Bórralo cuando quieras' : 'No cuentan. Bórralos cuando quieras', bt('borrarPruebas', 'Borrar', { c: 'c' })];
     case 'copia': return ['download-simple', a.hace ? `Tu última copia fue hace ${pl(a.hace, 'día')}` : 'Aún no tienes copia de seguridad', 'Si borras la app, los datos se pierden', bt('copia', 'Guardar', { c: 'c' })];
@@ -111,6 +113,7 @@ function bloqueAvisos(c) {
   if (c.prueba && c.base > 0) l.unshift({ t: 'prueba', n: 0 }); else if (!c.prueba && k) l.push({ t: 'limpiar', n: 0, k });
   if (ant >= ini() && D.cfg.cierreVisto !== ant && D.mov.some(x => C.mesDe(x.fecha) === ant)) l.push({ t: 'cierre', n: 0, m: ant });
   if (LOCAL && !c.prueba && D.mov.length >= 8) { const h = D.cfg.copia ? C.difDias(D.cfg.copia, C.hoy()) : 0; if (!D.cfg.copia || h >= 14) l.push({ t: 'copia', n: 0, hace: h }); }
+  for (const x of C.inversion(D, C.hoy())?.listas || []) l.unshift({ t: 'ganancia', n: 0, x });
   if (!l.length) return ''; const v = S.avisos ? l : l.slice(0, 3);
   return `<section class="avisos" aria-label="Avisos">${v.map(a => { const [i, t, s, b] = textoAviso(a); return `<div class="aviso ${a.n >= 3 ? 'f' : ''}">${I(i)}<p><b>${t}</b><span>${s}</span></p>${b}</div>`; }).join('')}${l.length > 3 && !S.avisos ? `<button class="enlace" data-a="masAvisos">Ver ${pl(l.length - 3, 'aviso')} más</button>` : ''}</section>`;
 }
@@ -138,14 +141,22 @@ function proximos(c) {
 }
 const primeraVez = () => !D.mov.length && !D.obj.length && !D.deuda.length && !D.fijo.some(f => f.id !== 'manejo');
 const V = {};
+/* ganancia de la hoja de trading: se ve, pero no suma al disponible hasta retirarla */
+const cuando = t => { const f = new Date(t - 5 * 36e5).toISOString(), h = +f.slice(11, 13); return `${fDia(f.slice(0, 10)).toLowerCase()} a las ${h % 12 || 12}:${f.slice(14, 16)} ${h < 12 ? 'a. m.' : 'p. m.'}`; };
+const estadoInv = v => v.error ? `${v.error}. Último dato: ${cuando(v.ts)}` : `Actualizado ${cuando(v.ts)}`;
+function camino(c) {
+  const v = c.actual && C.inversion(D, C.hoy()), x = v?.camino; if (!x) return '';
+  return `<section class="sec"><div class="fila"><h2>En camino</h2><button class="enlace" data-a="inversion">Ver</button></div><button class="it toca" data-a="inversion"><span class="ic">${I('chart-line-up')}</span><span><b>Trading de ${nMes(x.m)}</b><small>${x.copia ? 'El bloque aún tiene los números del mes anterior' : x.pesos < 0 ? 'Va en pérdida' : `Disponible el ${fLarga(x.vence)}. No suma a lo de hoy`}</small></span>${N(x.pesos)}</button>${v.error ? `<p class="nota f">${I('warning-circle', 's')}${esc(estadoInv(v))}</p>` : ''}</section>`;
+}
 V.inicio = c => {
   const h = cabecera(c); borrar = h; let r = h.html + bloqueAvisos(c);
-  if (primeraVez()) return r + `<section class="sec"><h2>Cuatro cosas y queda lista</h2><ul class="lista">
+  if (primeraVez()) return r + camino(c) + `<section class="sec"><h2>Cuatro cosas y queda lista</h2><ul class="lista">
 <li class="it"><span class="ic">${I('flag-pennant')}</span><span><b>Tus metas</b><small>10% ahorro, 5% emergencia y 10% recreación. Cambias todo después</small></span>${bt('plantilla', 'Usar', { c: 'c p' })}</li>
 <li class="it"><span class="ic">${I('arrows-clockwise')}</span><span><b>Tus gastos fijos</b><small>La suscripción y los suplementos, con su día de cobro</small></span>${bt('nuevoFijo', 'Agregar', { c: 'c' })}</li>
 <li class="it"><span class="ic">${I('hand-coins')}</span><span><b>Lo que debes</b><small>Por porcentaje de tus ingresos o con un plazo</small></span>${bt('nuevaDeuda', 'Agregar', { c: 'c' })}</li>
 <li class="it"><span class="ic">${I(tj() ? 'check' : 'credit-card')}</span><span><b>Tu tarjeta</b><small>${tj() ? resumenTj() : 'Corte, pago, cupo y cuota de manejo'}</small></span>${bt('tarjeta', tj() ? 'Editar' : 'Agregar', { c: 'c' })}</li></ul></section>`;
   if (!c.prueba || c.base > 0) r += libro(c);
+  r += camino(c);
   r += `<section class="sec"><div class="fila"><h2>Metas de ${nMes(c.m)}</h2><button class="enlace" data-ir="plan">Ver plan</button></div>${c.objetivos.length ? `<ul class="carrusel">${c.objetivos.map(tarjetaMeta).join('')}</ul>` : vacio('Elige un porcentaje y la app lo aparta de cada ingreso.', bt('nuevaMeta', 'Crear una meta', { c: 'c p' }))}</section>`;
   r += proximos(c); const u = D.mov.filter(x => C.mesDe(x.fecha) === c.m).sort(orden).slice(0, 4);
   return r + (u.length ? `<section class="sec"><div class="fila"><h2>Últimos movimientos</h2><button class="enlace" data-ir="movimientos">Ver todos</button></div><ul class="lista">${u.map(filaMov).join('')}</ul></section>` : '');
@@ -168,6 +179,7 @@ V.movimientos = c => {
 };
 
 /* ---------- plan ---------- */
+const filaInv = () => { const v = C.inversion(D, C.hoy()); if (!v) return vacio('Conecta tu hoja de trading y mira tu ganancia del mes mientras llega.', bt('conectaInv', 'Conectar mi hoja', { c: 'c' })); const x = v.camino || v.lista[v.lista.length - 1]; return `<button class="it toca" data-a="inversion"><span class="ic">${I('chart-line-up')}</span><span><b>Trading</b><small>${x ? `Depósito ${P(x.deposito)}. ` : ''}${esc(estadoInv(v))}</small></span>${x ? N(x.pesos) : I('caret-right', 's')}</button>`; };
 V.plan = c => {
   const b = c.base || c.prom, com = c.compromisos, pc = b ? Math.round(com / b * 100) : c.sumaPct;
   const g = [['obj', C.suma(c.objetivos, x => x.meta)], ['fij', c.fijosTotal], ['deu', C.suma(c.deudas, x => x.cuota)]], tot = Math.max(c.base, com) || 1;
@@ -175,6 +187,7 @@ V.plan = c => {
 ${c.base ? `<section class="sec" style="padding-top:18px"><div class="partes" aria-hidden="true">${g.filter(x => x[1]).map(([k, v]) => `<i style="flex:${v / tot * 100} 0 3px;background:var(--s-${k})"></i>`).join('')}${c.base > com ? `<i style="flex:${(c.base - com) / tot * 100} 0 3px;background:var(--sup2)"></i>` : ''}</div><p class="suave">${pc > 100 ? `Te faltan ${P(com - c.base)} para cumplirlo todo. Baja un porcentaje o amplía un plazo.` : `${P(com)} comprometidos de ${P(c.base)}.`}</p></section>` : ''}
 <section class="sec"><div class="fila"><h2>Metas</h2><button class="enlace" data-a="nuevaMeta">${I('plus', 's')}Meta</button></div>${c.objetivos.length ? `<ul class="lista">${c.objetivos.map(x => { const o = x.o, bo = o.tipo === 'bolsa', av = bo ? (x.meta ? Math.max(0, x.queda) / x.meta : 0) : x.meta ? x.apartado / x.meta : 0; return `<li><button class="it toca" style="grid-template-columns:64px 1fr auto" data-a="editarMeta" data-id="${o.id}">${F.cima(o.id, av, 64)}<span><b>${esc(o.nombre)}</b><small>${bo ? `Bolsa de ${esc(cat(o.cat).n)}: quedan ${P(Math.max(0, x.queda))} de ${P(x.meta)}` : `Apartado ${P(x.apartado)} de ${P(x.meta)}${x.falta ? `, faltan ${P(x.falta)}` : ''}`}${!bo && (o.metaTotal || x.total) ? `<br>Llevas ${P(x.total)}${o.metaTotal ? ` de ${P(o.metaTotal)}` : ' en total'}` : ''}</small></span><span class="n" style="font-size:22px">${x.pct}%</span></button></li>`; }).join('')}</ul>` : vacio('Una meta es un porcentaje que sale de cada ingreso antes de gastar.', bt('nuevaMeta', 'Crear una meta', { c: 'c p' }))}</section>
 <section class="sec"><div class="fila"><h2>Gastos fijos</h2><button class="enlace" data-a="nuevoFijo">${I('plus', 's')}Fijo</button></div>${c.fijos.length ? `<ul class="lista">${c.fijos.map(x => `<li class="it"><span class="ic">${I(x.pagado ? 'check' : iFijo(x.f))}</span><button class="toca" data-a="editarFijo" data-id="${x.f.id}" style="min-height:44px"><b>${esc(x.f.nombre)}</b><small>${P(x.pagado ? x.pago : x.f.monto)}, ${x.pagado ? 'pagado' : `se cobra el ${x.f.dia}${x.f.desde > act() || c.prueba ? ` desde ${nMes(x.f.desde > ini() ? x.f.desde : ini())}` : ''}`}</small></button>${x.pagado || c.futuro || c.prueba ? '' : bt('pagarFijo', x.f.medio === 'tarjeta' ? 'Cobrada' : 'Pagar', { c: 'c', id: x.f.id })}</li>`).join('')}</ul>` : vacio('Suscripciones, suplementos o lo que pagas cada mes. Se descuentan desde el día 1.', bt('nuevoFijo', 'Agregar un gasto fijo', { c: 'c' }))}</section>
+${LOCAL ? `<section class="sec"><div class="fila"><h2>Inversión</h2>${D.inv.url ? `<button class="enlace" data-a="sincroniza">${I('arrows-clockwise', 's')}Actualizar</button>` : ''}</div>${filaInv()}</section>` : ''}
 <section class="sec"><ul class="lista"><li><button class="it toca" data-ir="cierre"><span class="ic">${I('mountains')}</span><b>Cierre de ${nMes(S.mes)}</b>${I('caret-right', 's')}</button></li><li><button class="it toca" data-ir="anio"><span class="ic">${I('calendar-blank')}</span><b>Resumen de ${anio()}</b>${I('caret-right', 's')}</button></li></ul></section>`;
 };
 const anio = () => Math.max(2027, +S.mes.slice(0, 4));
@@ -241,7 +254,7 @@ ${R.contarEsperado ? `<li><button class="it toca" style="grid-template-columns:1
 <section class="sec"><h2>Paisaje</h2><div class="temas">${TEMAS.map(t => mini(...t)).join('')}</div><div style="margin-top:14px">${seg(['modo', 'Modo de color'], [['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']], D.cfg.modo || 'auto')}</div></section>
 <section class="sec"><h2>Registrar más rápido</h2><ul class="lista"><li><button class="it toca" data-a="aviso"><span class="ic">${I('clipboard-text')}</span><span><b>Pegar un aviso de compra</b><small>La app saca el monto y el comercio</small></span>${I('caret-right', 's')}</button></li><li><button class="it toca" data-a="captura"><span class="ic">${I('device-mobile')}</span><span><b>Capturar pagos con Atajos</b><small>${LOCAL ? 'Copia el aviso de Nu por ti' : 'Abre el registro cuando Nu te notifique'}</small></span>${I('caret-right', 's')}</button></li></ul></section>
 <section class="sec"><div class="fila"><h2>Categorías</h2><button class="enlace" data-a="nuevaCat">${I('plus', 's')}Categoría</button></div><div class="fichas" style="flex-wrap:wrap">${cats().map(k => `<button type="button" class="ficha" data-a="editarCat" data-v="${k.id}">${I(k.i, 's')}${esc(k.n)}</button>`).join('')}</div></section>
-<section class="sec"><h2>Tus datos</h2><ul class="lista"><li><button class="it toca" data-a="tarjeta"><span class="ic">${I('credit-card')}</span><span><b>Tarjeta de crédito</b><small>${tj() ? resumenTj() : 'Sin configurar'}</small></span>${I('caret-right', 's')}</button></li><li><button class="it toca" data-a="csv"><span class="ic">${I('download-simple')}</span><span><b>Exportar movimientos</b><small>Archivo CSV para Excel o Numbers</small></span>${I('caret-right', 's')}</button></li>${LOCAL ? `<li><button class="it toca" data-a="copia"><span class="ic">${I('clipboard-text')}</span><span><b>Guardar copia de seguridad</b><small>${D.cfg.copia ? 'La última es del ' + fLarga(D.cfg.copia) : 'Guárdala en Archivos o iCloud Drive'}</small></span>${I('caret-right', 's')}</button></li><li><label class="it toca" style="cursor:pointer"><span class="ic">${I('arrow-counter-clockwise')}</span><span><b>Restaurar una copia</b><small>Reemplaza lo que hay en la app</small></span>${I('caret-right', 's')}<input type="file" id="restaurar" accept=".json,application/json" class="vh"></label></li>` : ''}</ul>${LOCAL ? '<p class="suave" style="font-size:15px;margin-top:8px">Tus datos viven solo en este teléfono.</p>' : ''}<button type="button" class="b g mantener" data-m="borrarTodo" data-t="Sigue presionando" style="margin-top:14px">Mantén para borrar todo</button></section>`;
+<section class="sec"><h2>Tus datos</h2><ul class="lista"><li><button class="it toca" data-a="tarjeta"><span class="ic">${I('credit-card')}</span><span><b>Tarjeta de crédito</b><small>${tj() ? resumenTj() : 'Sin configurar'}</small></span>${I('caret-right', 's')}</button></li><li><button class="it toca" data-a="csv"><span class="ic">${I('download-simple')}</span><span><b>Exportar movimientos</b><small>Archivo CSV para Excel o Numbers</small></span>${I('caret-right', 's')}</button></li>${LOCAL ? `<li><button class="it toca" data-a="inversion"><span class="ic">${I('chart-line-up')}</span><span><b>Hoja de trading</b><small>${D.inv.url ? esc(estadoInv(D.inv)) : 'Sin conectar'}</small></span>${I('caret-right', 's')}</button></li><li><button class="it toca" data-a="copia"><span class="ic">${I('clipboard-text')}</span><span><b>Guardar copia de seguridad</b><small>${D.cfg.copia ? 'La última es del ' + fLarga(D.cfg.copia) : 'Guárdala en Archivos o iCloud Drive'}</small></span>${I('caret-right', 's')}</button></li><li><label class="it toca" style="cursor:pointer"><span class="ic">${I('arrow-counter-clockwise')}</span><span><b>Restaurar una copia</b><small>Reemplaza lo que hay en la app</small></span>${I('caret-right', 's')}<input type="file" id="restaurar" accept=".json,application/json" class="vh"></label></li>` : ''}</ul>${LOCAL ? `<p class="suave" style="font-size:15px;margin-top:8px">Tus datos viven solo en este teléfono.${D.inv.url ? ' De tu hoja solo se lee: la app no le escribe ni le manda nada.' : ''}</p>` : ''}<button type="button" class="b g mantener" data-m="borrarTodo" data-t="Sigue presionando" style="margin-top:14px">Mantén para borrar todo</button></section>`;
 };
 
 /* ---------- hoja ---------- */
@@ -386,6 +399,51 @@ function formCat(id) {
 }
 const formNum = (titulo, k, n, v, g, t = 'num', ay) => formulario({ titulo, v: { x: v }, campos: [{ k: 'x', t, n, req: 'Escribe un valor', ayuda: ay }], guardar: o => g(o.x) });
 
+/* ---------- inversión ---------- */
+function verInversion() {
+  R = Fm = null;
+  const v = C.inversion(D, C.hoy()); if (!v) return formInversion(); const l = [...v.lista].reverse(), x = v.camino || l[0];
+  abrir('Trading', `${x ? `<p class="suave" style="font-size:17px">Tu ganancia de ${nMes(x.m)}${x.vence > C.hoy() ? ', hasta ahora' : ''}</p><p class="monto" data-max="60">${P(x.pesos)}</p><p class="suave">${x.copia ? 'El bloque todavía tiene los números del mes anterior. Cámbialos en tu hoja.' : `Son US$${miles(x.usd)}. ${x.hecho ? '' : `Disponible el ${fLarga(x.vence)}. `}Tu depósito de ${P(x.deposito)} no cuenta como dinero para gastar.`}</p>` : ''}
+<ul class="lista">${l.map(y => `<li class="it" style="grid-template-columns:1fr auto"><span><b>${mesLargo(y.m)}</b><small>${y.hecho ? y.retiro ? `Retiraste ${P(y.retiro)}` : 'Reinvertiste todo' : y.vence > C.hoy() ? 'En camino' : y.pesos > 0 ? 'Falta decir cuánto retiras' : 'Sin ganancia'}</small></span>${!y.hecho && y.vence <= C.hoy() && y.pesos > 0 ? bt('retirar', 'Retirar', { c: 'c', v: y.m }) : N(y.pesos)}</li>`).join('')}</ul><p class="nota ${v.error ? 'f' : ''}">${v.error ? I('warning-circle', 's') : ''}${esc(estadoInv(v))}</p>`, bt('sincroniza', 'Actualizar ahora', { c: 'g p', i: 'arrows-clockwise' }) + bt('conectaInv', 'Cambiar la conexión'));
+}
+function formInversion() {
+  const v = D.inv, a = act(), n = v.filas?.length;
+  formulario({ titulo: 'Conectar tu hoja', pegar: true, boton: 'Conectar', v: { t: v.url || '', mes: n ? C.sumaMes(v.mes, n - 1) : mesPlan() }, campos: [
+    { k: 't', t: 'area', n: 'Enlace publicado de la pestaña App', ph: 'https://docs.google.com/spreadsheets/d/e/…', ayuda: 'En Google Sheets: Archivo, Compartir, Publicar en la web. Elige la pestaña App y formato CSV.' },
+    { k: 'mes', t: 'opc', n: 'El último bloque es de', ops: () => [-2, -1, 0, 1].map(k => C.sumaMes(a, k)).map(m => [m, mesLargo(m)]), ayuda: 'Desde ahí, cada bloque nuevo es el mes siguiente.' }],
+    vivo: () => Fm.error ? `<b style="color:var(--alerta)">${esc(Fm.error)}</b>` : '',
+    guardar: x => { conecta(Fm, x); return false; }, borrar: v.url && (() => escribir([{ c: 'cfg', id: 'inversion', d: null }], 'Hoja desconectada')), textoBorrar: 'Mantén para desconectar' });
+}
+/* solo guarda el enlace si ya pudo leer la hoja */
+async function conecta(f, x) {
+  const ver = t => { if (Fm === f) { f.error = t; vivoF(); } }, b = $('[data-a=guardarF]', hoja); ver(''); if (b) b.disabled = true;
+  try {
+    const url = Hoja.enlace(x.t), l = await Hoja.bajar(url); if (Fm !== f) return; const n = l.length;
+    if (await guardaInv({ url, n, mes: x.mes, filas: l.slice(n - 1), previa: l[n - 2] || null, ts: Date.now(), error: '' })) verInversion();
+  } catch (e) { ver(e.m || 'No pude leer la hoja'); } finally { if (b) b.disabled = false; }
+}
+let trayendo = false;
+async function sincroniza(mano) {
+  const v = D.inv; if (!LOCAL || !db || !v.url || trayendo || !mano && (navigator.onLine === false || Date.now() - (v.ts || 0) < 6e5)) return; trayendo = true; if (mano) avisar('Leyendo tu hoja…');
+  try {
+    const l = await Hoja.bajar(v.url); if (D.inv.url !== v.url) return; if (l.length < v.n) throw { m: 'Tu hoja tiene menos bloques que antes. Conéctala otra vez' };
+    await guardaInv({ filas: l.slice(v.n - 1), previa: l[v.n - 2] || null, ts: Date.now(), error: '' }); if (mano) { avisar('Hoja actualizada'); hoja.open && !R && !Fm && verInversion(); }
+  } catch (e) { const t = e.m || 'No pude leer tu hoja'; if (mano) avisar(t); if (navigator.onLine !== false && D.inv.url === v.url && D.inv.error !== t) guardaInv({ error: t }); } finally { trayendo = false; }
+}
+/* desde el 30: lo retirado entra como ingreso y, si el mes se acaba, cuenta para el siguiente */
+function formRetiro(m) {
+  const x = C.inversion(D, C.hoy())?.listas.find(z => z.m === m); if (!x) return; const a = act(), s = C.sumaMes(a, 1), nota = 'Trading de ' + nMes(m);
+  formulario({ titulo: `Ganancia de ${nMes(m)}`, boton: 'Registrar', v: { retiro: x.pesos, para: a === m ? s : a }, campos: [
+    { k: 'retiro', t: 'dinero', n: 'Cuánto retiras', ayuda: 'Déjalo vacío si reinviertes todo.', val: v => v > x.pesos ? `Tu ganancia es ${P(x.pesos)}` : '' },
+    { k: 'para', t: 'seg', n: 'Para usar en', ops: [[a, may(nMes(a))], [s, may(nMes(s))]], si: v => v.retiro > 0 }],
+    vivo: v => v.retiro > x.pesos ? '' : v.retiro ? `${P(v.retiro)} entran como ingreso de ${nMes(v.para)}${x.pesos - v.retiro ? ` y ${P(x.pesos - v.retiro)} quedan invertidos` : ''}.` : `Los ${P(x.pesos)} quedan invertidos.`,
+    guardar: v => {
+      if (!v.retiro) { guardaInv({ sinRetiro: { ...(D.inv.sinRetiro || {}), [m]: true } }, 'Reinvertiste todo'); return; }
+      const y = { id: nuevoId(), tipo: 'ingreso', monto: v.retiro, fecha: v.para === a ? C.hoy() : s + '-01', nota, creado: Date.now(), inv: m }; escribir([{ c: 'mov', id: y.id, d: y }], `Ingreso guardado para ${nMes(v.para)}`);
+      if (v.para === a && reparto(y, { ...D, mov: [...D.mov, y] })) return false;
+    } });
+}
+
 /* ---------- avisos de compra ---------- */
 function leerAviso(t) {
   const m = t.match(/(?:\$|COP|valor(?: de)?|por)\s*\$?\s*(\d[\d.,]*)/i) || t.match(/(\d[\d.,]*)\s*(?:pesos|COP)/i) || t.match(/(\d{1,3}(?:[.,]\d{3})+)/); if (!m) return null;
@@ -425,8 +483,9 @@ const A = {
   plantilla: () => { const d = act(), h = p => ({ [d]: p }); escribir([{ nombre: 'Ahorro', tipo: 'ahorro', hist: h(10), orden: 0 }, { nombre: 'Fondo de emergencia', tipo: 'emergencia', hist: h(5), orden: 1 }, { nombre: 'Recreación', tipo: 'bolsa', cat: 'recreacion', hist: h(10), orden: 2 }].map(o => ({ c: 'obj', id: nuevoId(), d: { ...o, desde: d } })), 'Metas creadas'); },
   nuevaMeta: () => formMeta(), editarMeta: e => formMeta(leer('obj', e.dataset.id)), nuevaDeuda: () => formDeuda(), editarDeuda: e => formDeuda(leer('deuda', e.dataset.id)), nuevoFijo: () => formFijo(), editarFijo: e => formFijo(leer('fijo', e.dataset.id)), tarjeta: formTarjeta, nuevaCat: () => formCat(), editarCat: e => formCat(e.dataset.v),
   segF: e => { Fm.v[e.dataset.k] = e.dataset.v; moverSeg(e, e.dataset.v); if (Fm.v.tipo && e.dataset.k === 'tipo') { const a = Fm.campos.find(k => k.k === 'tipo'); a.ayuda = { ahorro: 'Lo apartas y no lo tocas.', emergencia: 'Un fondo con meta total, para imprevistos.', bolsa: 'Una bolsa que puedes gastar sin bajar tu disponible.' }[e.dataset.v]; } setTimeout(() => Fm && pintarForm(), calmado.matches ? 0 : 200); }, iconoF: e => { Fm.v.i = e.dataset.v; $$('[data-a=iconoF]', hoja).forEach(b => b.setAttribute('aria-pressed', b === e)); }, guardarF,
+  inversion: () => verInversion(), conectaInv: () => formInversion(), sincroniza: () => sincroniza(true), retirar: e => formRetiro(e.dataset.v),
   tema: e => cfg({ tema: e.dataset.v }), modo: e => { moverSeg(e, e.dataset.v); cfg({ modo: e.dataset.v }); }, aviso: formAviso, captura: guiaCaptura, pegar: async () => { try { const t = await navigator.clipboard.readText(); if (!t.trim()) return; Fm.v.t = t; $('#f-t').value = t; vivoF(); } catch { $('#f-t').focus(); } },
-  copia: async () => { try { const d = await PL.use('downloads'), h = C.hoy(); await d.save({ filename: `mis-finanzas-copia-${h}.json`, data: JSON.stringify({ app: 'mis-finanzas', version: 1, fecha: h, datos: { ...db.todo(), cfg: { ajustes: { ...D.cfg, copia: h } } } }) }); cfg({ copia: h }, 'Copia guardada'); } catch (e) { if (e?.code !== 'declined') avisar('No pude guardar la copia'); } },
+  copia: async () => { try { const d = await PL.use('downloads'), h = C.hoy(); await d.save({ filename: `mis-finanzas-copia-${h}.json`, data: JSON.stringify({ app: 'mis-finanzas', version: 1, fecha: h, datos: { ...db.todo(), cfg: { ajustes: { ...D.cfg, copia: h }, ...(D.inv.url ? { inversion: D.inv } : {}) } } }) }); cfg({ copia: h }, 'Copia guardada'); } catch (e) { if (e?.code !== 'declined') avisar('No pude guardar la copia'); } },
   restaura: async () => { const x = Rs; Rs = null; if (!x) return; try { await db.reemplazar(x.datos); cerrar(); ultimo = ''; pedir(); avisar('Copia restaurada'); } catch { avisar('No pude restaurar. Tus datos siguen igual'); } },
   copiarEnlace: () => navigator.clipboard.writeText(ENLACE + '#aviso').then(() => { cerrar(); avisar('Enlace copiado'); }, () => avisar('Copia el enlace a mano')),
   esperado: () => formNum('Ingreso fijo mensual', 'x', 'Cuánto recibes seguro cada mes', C.reglasDe(D).ingresoEsperado, v => { regla('ingresoEsperado', v); }, 'dinero'),
@@ -443,6 +502,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a],[
 document.addEventListener('input', e => {
   const t = e.target; if (t.id === 'busca') { S.busca = t.value; $('#lista').innerHTML = listaMov(); return; } if (t.id === 'r-nota') { R.nota = t.value; return; } if (t.id === 'r-f') { if (t.value) { R.fecha = t.value; refrescarR(); } return; }
   const k = t.dataset.k; if (!k || !Fm) return; const ti = t.dataset.t;
+  const ma = t.closest('.campo.mal'); if (ma) { ma.classList.remove('mal'); $('.err', ma)?.remove(); }
   if (ti === 'dinero') { Fm.v[k] = Math.min(999999999999, num(t.value)); t.value = Fm.v[k] ? P(Fm.v[k]) : ''; } else if (ti === 'num') { t.value = t.value.replace(/\D/g, '').slice(0, 3); Fm.v[k] = +t.value || ''; } else if (ti === 'dec') { t.value = t.value.replace('.', ',').replace(/[^\d,]/g, ''); Fm.v[k] = +t.value.replace(',', '.') || 0; } else if (t.type === 'range') { Fm.v[k] = +t.value; t.style.setProperty('--v', t.value / t.max * 100 + '%'); $('#' + t.id + '-o').textContent = t.value + '%'; } else Fm.v[k] = t.value;
   vivoF();
 });
@@ -483,7 +543,7 @@ function pintar() {
   if (borrar) previo = { m: S.mes, v: borrar.v, serie: borrar.serie, pa: borrar.pa, base: c.base };
 }
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { ultimo = ''; previo = null; pintar(); }, 150); });
-let ultHoy = C.hoy(); const revisarDia = () => { if (C.hoy() !== ultHoy) { if (S.mes === ultHoy.slice(0, 7)) S.mes = act(); ultHoy = C.hoy(); ultimo = ''; } pedir(); }; document.addEventListener('visibilitychange', () => document.hidden || revisarDia()); setInterval(revisarDia, 60000);
+let ultHoy = C.hoy(); const revisarDia = () => { if (C.hoy() !== ultHoy) { if (S.mes === ultHoy.slice(0, 7)) S.mes = act(); ultHoy = C.hoy(); ultimo = ''; } pedir(); }; document.addEventListener('visibilitychange', () => { if (!document.hidden) { revisarDia(); sincroniza(); } }); setInterval(revisarDia, 60000);
 
 /* enlaces directos para el widget y los atajos: #gasto, #gasto-comida, #ingreso, #puedo, #aviso */
 function ruta() { const h = decodeURIComponent(location.hash.slice(1)); if (V[h]) { S.vista = h; pintar(); return; } const [a, k] = h.split('-'); if (['gasto', 'ingreso', 'puedo'].includes(a)) registro(a, k && cats().some(c => c.id === k) ? { cat: k } : {}); else if (a === 'aviso') formAviso(); else return; try { history.replaceState(null, '', '#' + S.vista); } catch { } }
@@ -491,11 +551,11 @@ addEventListener('hashchange', ruta);
 
 async function iniciar(x) {
   x = x || {}; if (V[x.vista]) S.vista = x.vista; if (x.mes) S.mes = x.mes; const reloj = setTimeout(() => { if (fase === 'cargando') avisar('Tus datos están tardando. Sigo intentando'); }, 10000);
-  const arranca = () => { clearTimeout(reloj); document.fonts?.ready.then(() => ajustar(app)); pintar(); if (x.R) { R = x.R; pintarRegistro(); } else ruta(); };
+  const arranca = () => { clearTimeout(reloj); document.fonts?.ready.then(() => ajustar(app)); pintar(); if (x.R) { R = x.R; pintarRegistro(); } else ruta(); sincroniza(); };
   try { db = await PL?.use?.('db') || null; } catch { db = null; }
   if (!db) { fase = 'sin'; return arranca(); }
   const conf = new Set(); const ve = (c, s) => { if (!s.metadata?.fromCache) conf.add(c); listo.add(c); const algo = COL.some(k => k !== 'cfg' && D[k].length); if (fase === 'cargando') { if (listo.size === COL.length && (algo || conf.size === COL.length)) { fase = 'lista'; arranca(); } } else pedir(); };
-  for (const c of COL) db.collection(c).onSnapshot(s => { if (c === 'cfg') D.cfg = s.docs.find(d => d.id === 'ajustes')?.data() || {}; else D[c] = s.docs.map(d => ({ ...d.data(), id: d.id })); ve(c, s); }, e => { avisar('Se perdió la conexión con tus datos. Cierra y vuelve a abrir'); if (fase === 'cargando') { fase = 'sin'; arranca(); } });
+  for (const c of COL) db.collection(c).onSnapshot(s => { if (c === 'cfg') { D.cfg = s.docs.find(d => d.id === 'ajustes')?.data() || {}; D.inv = s.docs.find(d => d.id === 'inversion')?.data() || {}; } else D[c] = s.docs.map(d => ({ ...d.data(), id: d.id })); ve(c, s); }, e => { avisar('Se perdió la conexión con tus datos. Cierra y vuelve a abrir'); if (fase === 'cargando') { fase = 'sin'; arranca(); } });
 }
 window.claude?.hot?.snapshot?.(() => ({ vista: S.vista, mes: S.mes, R }));
 window.claude?.hot?.ready ? window.claude.hot.ready(iniciar) : iniciar(window.claude?.hot?.data);

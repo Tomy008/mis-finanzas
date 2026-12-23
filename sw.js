@@ -1,6 +1,6 @@
 /* Guarda la app completa para usarla sin internet. VERSION cambia con el contenido: la escribe pruebas/version.js */
-const VERSION = '5fd4c6aaa2d8';
-const ARCHIVOS = ['./', 'index.html', 'app.css', 'instalar.js', 'almacen.js', 'calc.js', 'formas.js', 'app.js', 'mona-sans.woff2', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png'];
+const VERSION = 'b75646edfdfa';
+const ARCHIVOS = ['./', 'index.html', 'app.css', 'instalar.js', 'almacen.js', 'calc.js', 'formas.js', 'hoja.js', 'app.js', 'mona-sans.woff2', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png'];
 const CAJA = 'mis-finanzas-' + VERSION;
 self.addEventListener('install', e => e.waitUntil(caches.open(CAJA).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k.startsWith('mis-finanzas-') && k !== CAJA).map(k => caches.delete(k)))).then(() => self.clients.claim())));
