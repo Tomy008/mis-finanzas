@@ -1,5 +1,5 @@
 /* Guarda la app completa para usarla sin internet. VERSION cambia con el contenido: la escribe pruebas/version.js */
-const VERSION = '2bcbda9c5048';
+const VERSION = 'cdab6a7820df';
 const ARCHIVOS = ['./', 'index.html', 'app.css', 'instalar.js', 'almacen.js', 'calc.js', 'formas.js', 'hoja.js', 'app.js', 'mona-sans.woff2', 'manifest.webmanifest', 'icono-180.png', 'icono-192.png', 'icono-512.png'];
 const CAJA = 'mis-finanzas-' + VERSION;
 self.addEventListener('install', e => e.waitUntil(caches.open(CAJA).then(c => c.addAll(ARCHIVOS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));

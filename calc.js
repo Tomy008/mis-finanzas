@@ -26,7 +26,8 @@
   const reglasDe = D => { const r = { ...REGLAS, ...((D.cfg && D.cfg.reglas) || {}) }; if (!/^\d{4}-\d{2}-\d{2}$/.test(r.inicio)) r.inicio = REGLAS.inicio; return r; }; // antes se guardaba solo el mes
 
   /* Lo registrado antes del día de inicio es de prueba: en los meses anteriores se ve y desde el inicio no existe.
-     Si se empieza a mitad de mes, ese mes es parcial: no trae cuotas de deudas ni los fijos que ya habían pasado. */
+     Si se empieza a mitad de mes, ese mes es parcial: las deudas por porcentaje cuentan desde ese día, las de plazo desde el mes siguiente,
+     y no trae los fijos que ya habían pasado. */
   const mesIni = D => mesDe(reglasDe(D).inicio), enPrueba = (D, m) => m < mesIni(D), parcial = (D, m) => m === mesIni(D) && diaDe(reglasDe(D).inicio) > 1;
   const primerMes = D => parcial(D, mesIni(D)) ? sumaMes(mesIni(D), 1) : mesIni(D);
   const reales = (D, m) => { const i = reglasDe(D).inicio; return m < mesDe(i) || !D.mov.some(x => x.fecha < i) ? D : { ...D, mov: D.mov.filter(x => x.fecha >= i) }; };
@@ -104,11 +105,11 @@
     const prom = ingresoPromedio(D, m);
     const deudas = D.deuda.filter(d => activo(d, m)).map(d => {
       const ini = saldoInicio(D, d, m), abonado = abonosDe(D, d, m), saldo = Math.max(0, ini - abonado);
-      const cuota = prueba || corto ? 0 : cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
-      const vence = d.dia ? fecha(m, d.dia) : fecha(m, 31);
+      const espera = corto && d.modo === 'plazo', cuota = prueba || espera ? 0 : cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
+      const vence = d.dia && !(corto && fecha(m, d.dia) < R.inicio) ? fecha(m, d.dia) : fecha(m, 31);
       const vencida = !prueba && d.modo === 'plazo' && d.plazo < H && saldo > 0;
       const atrasada = !vencida && m === act && !!d.dia && falta > 0 && H > vence;
-      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, proy: prof || prueba || corto ? null : proyectar(D, d, m, base, prom) };
+      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, prox: espera ? cuotaDe(d, saldo, sumaMes(m, 1), 0) : 0, proy: prof || prueba ? null : espera ? proyectar(D, d, sumaMes(m, 1), 0, prom) : proyectar(D, d, m, base, prom) };
     }).filter(x => x.ini > 0 || x.abonado > 0);
 
     const mF = prueba ? mesDe(R.inicio) : m, fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m]) && !(corto && fecha(m, f.dia || 1) < R.inicio && !gastosM.some(g => g.fijoId === f.id))).map(f => {
