@@ -115,6 +115,7 @@ button{border:0;background:none;padding:0;text-align:inherit;cursor:pointer;touc
 .carrusel{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:0 20px 4px;margin:0 -20px;scrollbar-width:none}.carrusel::-webkit-scrollbar{display:none}
 .meta{flex:0 0 236px;scroll-snap-align:center;background:var(--sup);border:1px solid var(--linea);border-radius:20px;padding:14px 16px 16px;display:grid;justify-items:start;gap:2px}
 .meta .cima{margin:-2px 0 4px -6px}.meta .fila{width:100%;align-items:flex-start}.meta b{font-size:17px;line-height:1.25}.meta .n{font-size:22px}.meta .suave{font-size:15px;min-height:2.6em;line-height:1.3}
+.campo[hidden]{display:none}.meta .toca{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left}.meta .toca b,.meta .toca .n{display:block}
 .meta .b{width:100%;margin-top:10px}.pc{font-size:15px;font-weight:700;color:var(--suave)}
 
 /* listas */
