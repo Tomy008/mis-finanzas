@@ -6,7 +6,7 @@
     fijosDesdeInicio: true,                      // descontar los fijos desde el día 1
     tarjetaAlComprar: true,                      // la compra con tarjeta baja el disponible ese día
     arrastrarSobrante: false,                    // lo que sobra o falta pasa al mes siguiente
-    inicio: '2027-01'                            // primer mes que cuenta: lo anterior es de prueba
+    inicio: '2026-12-26'                         // primer día que cuenta: lo anterior es de prueba
   };
   const dos = n => String(n).padStart(2, '0');
   const mesDe = f => f.slice(0, 7);
@@ -23,17 +23,19 @@
   const pctEn = (hist, m) => { let p = null; for (const k of Object.keys(hist || {}).sort()) if (k <= m || p === null) p = hist[k]; return p || 0; };
   const activo = (x, m) => (x.desde || '0000-00') <= m && (!x.hasta || m <= x.hasta);
 
-  const reglasDe = D => ({ ...REGLAS, ...((D.cfg && D.cfg.reglas) || {}) });
+  const reglasDe = D => { const r = { ...REGLAS, ...((D.cfg && D.cfg.reglas) || {}) }; if (!/^\d{4}-\d{2}-\d{2}$/.test(r.inicio)) r.inicio = REGLAS.inicio; return r; }; // antes se guardaba solo el mes
 
-  /* Lo registrado antes del mes de inicio es de prueba: se ve en su mes y no existe para los siguientes. */
-  const enPrueba = (D, m) => m < reglasDe(D).inicio;
-  const reales = (D, m) => { const i = reglasDe(D).inicio; return m < i || !D.mov.some(x => mesDe(x.fecha) < i) ? D : { ...D, mov: D.mov.filter(x => mesDe(x.fecha) >= i) }; };
+  /* Lo registrado antes del día de inicio es de prueba: en los meses anteriores se ve y desde el inicio no existe.
+     Si se empieza a mitad de mes, ese mes es parcial: no trae cuotas de deudas ni los fijos que ya habían pasado. */
+  const mesIni = D => mesDe(reglasDe(D).inicio), enPrueba = (D, m) => m < mesIni(D), parcial = (D, m) => m === mesIni(D) && diaDe(reglasDe(D).inicio) > 1;
+  const primerMes = D => parcial(D, mesIni(D)) ? sumaMes(mesIni(D), 1) : mesIni(D);
+  const reales = (D, m) => { const i = reglasDe(D).inicio; return m < mesDe(i) || !D.mov.some(x => x.fecha < i) ? D : { ...D, mov: D.mov.filter(x => x.fecha >= i) }; };
 
   /* ---------- deudas ---------- */
   function abonosDe(D, d, m) { return suma(D.mov.filter(x => x.tipo === 'abono' && x.deudaId === d.id && mesDe(x.fecha) === m), x => x.monto); }
   function saldoInicio(D, d, m) {
-    const i = reglasDe(D).inicio, r = (d.interes || 0) / 100; let s = d.saldo, k = m >= i && d.desde < i ? i : d.desde;
-    while (k < m && s > 0) { s = Math.max(0, s - abonosDe(D, d, k)); s = Math.round(s * (1 + r)); k = sumaMes(k, 1); }
+    const i = mesIni(D), r = (d.interes || 0) / 100; let s = d.saldo, k = m >= i && d.desde < i ? i : d.desde;
+    while (k < m && s > 0) { s = Math.max(0, s - abonosDe(D, d, k)); s = Math.round(s * (1 + (m >= i && parcial(D, k) ? 0 : r))); k = sumaMes(k, 1); }
     return s;
   }
   function cuotaPlazo(s, r, n) { return r ? s * r / ((1 - Math.pow(1 + r, -n)) * (1 + r)) : s / n; }
@@ -45,7 +47,7 @@
   }
   function ingresoPromedio(D, m) {
     const l = [];
-    for (let i = 1; i <= 3; i++) { const v = ingresosDe(D, sumaMes(m, -i)); if (v > 0) l.push(v); }
+    for (let i = 1; i <= 3; i++) { const v = ingresosDe(D, sumaMes(m, -i)); if (v > 0 && !parcial(D, sumaMes(m, -i))) l.push(v); }
     return l.length ? Math.round(suma(l) / l.length) : ingresosDe(D, m);
   }
   function proyectar(D, d, m, base, prom) {
@@ -69,16 +71,17 @@
 
   /* ---------- el mes ---------- */
   function mes(D, m, hoyF, prof) {
-    D = reales(D, m); const prueba = enPrueba(D, m);
+    D = reales(D, m); const prueba = enPrueba(D, m), corto = parcial(D, m);
     const R = reglasDe(D), H = hoyF || hoy(), act = mesDe(H);
     const M = D.mov.filter(x => mesDe(x.fecha) === m);
     const recibido = suma(M.filter(x => x.tipo === 'ingreso'), x => x.monto);
     let arrastre = 0;
-    if (R.arrastrarSobrante && !(prof > 24)) {
-      const p = sumaMes(m, -1);
+    const p = sumaMes(m, -1), trasCorto = parcial(D, p); // lo que sobra del mes parcial siempre pasa: es la plata con la que se empezó
+    if ((R.arrastrarSobrante || trasCorto) && !(prof > 24) && !enPrueba(D, p)) {
       if (D.mov.some(x => mesDe(x.fecha) <= p)) arrastre = mes(D, p, fecha(p, 31), (prof || 0) + 1).libre;
+      if (trasCorto) arrastre = Math.max(0, arrastre);
     }
-    const base = R.contarEsperado && m >= act ? Math.max(recibido, R.ingresoEsperado || 0) : recibido;
+    const base = R.contarEsperado && m >= act && !corto ? Math.max(recibido, R.ingresoEsperado || 0) : recibido;
 
     const gastosM = M.filter(x => x.tipo === 'gasto');
     const cuenta = g => !g.origen && (R.tarjetaAlComprar || g.medio !== 'tarjeta');
@@ -101,14 +104,14 @@
     const prom = ingresoPromedio(D, m);
     const deudas = D.deuda.filter(d => activo(d, m)).map(d => {
       const ini = saldoInicio(D, d, m), abonado = abonosDe(D, d, m), saldo = Math.max(0, ini - abonado);
-      const cuota = prueba ? 0 : cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
+      const cuota = prueba || corto ? 0 : cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
       const vence = d.dia ? fecha(m, d.dia) : fecha(m, 31);
       const vencida = !prueba && d.modo === 'plazo' && d.plazo < H && saldo > 0;
       const atrasada = !vencida && m === act && !!d.dia && falta > 0 && H > vence;
-      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, proy: prof || prueba ? null : proyectar(D, d, m, base, prom) };
+      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, proy: prof || prueba || corto ? null : proyectar(D, d, m, base, prom) };
     }).filter(x => x.ini > 0 || x.abonado > 0);
 
-    const mF = prueba ? R.inicio : m, fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m])).map(f => {
+    const mF = prueba ? mesDe(R.inicio) : m, fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m]) && !(corto && fecha(m, f.dia || 1) < R.inicio && !gastosM.some(g => g.fijoId === f.id))).map(f => {
       const pagos = gastosM.filter(g => g.fijoId === f.id), vence = fecha(mF, f.dia || 1);
       return { f, pagado: pagos.length > 0, pago: suma(pagos, g => g.monto), vence, vencido: !prueba && !pagos.length && m === act && vence < H };
     }).sort((a, b) => a.vence < b.vence ? -1 : 1);
@@ -131,7 +134,7 @@
     const porCat = {}; for (const g of gastosM) porCat[g.cat] = (porCat[g.cat] || 0) + g.monto;
     const porMarca = { necesidad: 0, gusto: 0, impulso: 0 }; for (const g of gastosM) if (g.marca in porMarca) porMarca[g.marca] += g.monto;
     return {
-      m, hoy: H, prueba, actual: m === act, futuro: m > act, base, recibido, arrastre, objetivos, deudas, fijos, fijosPend, fijosTotal,
+      m, hoy: H, prueba, parcial: corto, actual: m === act, futuro: m > act, base, recibido, arrastre, objetivos, deudas, fijos, fijosPend, fijosTotal,
       gastado, gastoTotal: suma(gastosM, g => g.monto), gastadoHoy: suma(gastosM.filter(g => g.fecha === H), g => g.monto),
       rObj, rDeu, rFij: R.fijosDesdeInicio ? fijosPend : 0, libre, diario, dias, exceso: libre < 0 ? -libre : 0,
       compromisos, pctComp, sumaPct, porCat, porMarca, prom, nMov: M.length,
@@ -150,7 +153,7 @@
     return { valores: out, hasta: fin, n };
   }
   function gastoDiario(D, m, filtro) {
-    const v = Array(diasMes(m)).fill(0);
+    const v = Array(diasMes(m)).fill(0); D = reales(D, m);
     for (const x of D.mov) if (x.tipo === 'gasto' && mesDe(x.fecha) === m && (!filtro || filtro(x))) v[diaDe(x.fecha) - 1] += x.monto;
     return v;
   }
@@ -185,15 +188,15 @@
 
   /* ---------- cierre ---------- */
   function cierre(D, m, H) {
-    const ant = sumaMes(m, -1), c = mes(D, m, H), a = mes(enPrueba(D, m) || !enPrueba(D, ant) ? D : { ...D, mov: [] }, ant, H);
+    const ant = sumaMes(m, -1), c = mes(D, m, H), a = mes(enPrueba(D, m) || !(enPrueba(D, ant) || parcial(D, ant)) ? D : { ...D, mov: [] }, ant, H);
     const cats = [...new Set([...Object.keys(c.porCat), ...Object.keys(a.porCat)])].map(k => ({ cat: k, v: c.porCat[k] || 0, antes: a.porCat[k] || 0 })).sort((x, y) => y.v - x.v || y.antes - x.antes);
     const mil = x => Math.max(1000, Math.round(x / 1000) * 1000);
     let ajuste = null;
     const cumplio = c.objetivos.every(o => o.falta <= 0), sube = cats.filter(x => x.antes > 0 && x.v > x.antes * 1.15 && x.v - x.antes >= 15000).sort((x, y) => (y.v - y.antes) - (x.v - x.antes))[0];
-    const imp = {}; for (const g of D.mov) if (g.tipo === 'gasto' && g.marca === 'impulso' && mesDe(g.fecha) === m) (imp[g.cat] = imp[g.cat] || { v: 0, n: 0 }, imp[g.cat].v += g.monto, imp[g.cat].n++);
+    const imp = {}; for (const g of reales(D, m).mov) if (g.tipo === 'gasto' && g.marca === 'impulso' && mesDe(g.fecha) === m) (imp[g.cat] = imp[g.cat] || { v: 0, n: 0 }, imp[g.cat].v += g.monto, imp[g.cat].n++);
     const ti = Object.entries(imp).sort((x, y) => y[1].v - x[1].v)[0];
     const ahorro = c.objetivos.find(o => o.o.tipo !== 'bolsa');
-    if (c.prueba) ajuste = null;
+    if (c.prueba || c.parcial) ajuste = null;
     else if (c.base > 0 && c.libre >= c.base * .04 && cumplio && ahorro && c.pctComp < 95) {
       const mas = Math.max(1, Math.min(5, Math.floor(c.libre / c.base * 50)));
       ajuste = { tipo: 'pct', obj: ahorro.o, de: ahorro.pct, a: ahorro.pct + mas, sobra: c.libre };
@@ -211,10 +214,10 @@
       const m = sumaMes(v.mes, i), a = i ? v.filas[i - 1] : v.previa, copia = !!a && f.p !== 0 && a.p === f.p && a.u === f.u, vence = fecha(m, 30); // un bloque recién copiado trae los números del anterior
       const movs = D.mov.filter(x => x.tipo === 'ingreso' && x.inv === m), retiro = suma(movs, x => x.monto);
       return { m, deposito: f.d, usd: copia ? 0 : f.u, pesos: copia ? 0 : f.p, copia, vence, retiro, hecho: movs.length > 0 || !!(v.sinRetiro && v.sinRetiro[m]) };
-    }).filter(x => x.m >= R.inicio);
+    }).filter(x => x.m >= mesDe(R.inicio));
     return { lista, camino: lista.find(x => !x.hecho && x.vence > H) || null, listas: lista.filter(x => !x.hecho && x.vence <= H && x.pesos > 0), ts: v.ts || 0, error: v.error || '' };
   }
 
-  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion };
+  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, parcial, mesIni, primerMes, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion };
   if (typeof module !== 'undefined') module.exports = raiz.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
