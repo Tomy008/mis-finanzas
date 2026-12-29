@@ -265,14 +265,15 @@
     const t = D.cfg && D.cfg.trayectos; if (!t || !(t.personas || []).length) return null;
     const pagos = new Set(D.mov.filter(x => x.tipo === 'ingreso').map(x => x.id)), L = lunes(H), pagado = z => typeof z === 'string' && pagos.has(z);
     const semanas = (D.viaje || []).map(w => {
-      const por = {}; for (const p in w.r || {}) { const l = Object.values(w.r[p]), n = l.filter(z => !pagado(z)).length; por[p] = { n: l.length, debe: n * (w.v || 0), faltan: n }; }
-      return { id: w.id, viernes: sumaDias(w.id, 4), por, n: suma(Object.values(por), x => x.n), debe: suma(Object.values(por), x => x.debe) };
+      const por = {}; for (const p in w.r || {}) { const l = Object.entries(w.r[p]), f = l.filter(([, z]) => !pagado(z)), dias = [0, 0, 0, 0, 0]; for (const [k] of f) dias[+k[0]]++; por[p] = { n: l.length, faltan: f.length, debe: f.length * (w.v || 0), dias }; }
+      return { id: w.id, viernes: sumaDias(w.id, 4), por, n: suma(Object.values(por), x => x.n) };
     }).sort((a, b) => a.id < b.id ? -1 : 1);
-    const personas = t.personas.map(p => ({ ...p, debe: suma(semanas, w => w.por[p.id] ? w.por[p.id].debe : 0), faltan: suma(semanas, w => w.por[p.id] ? w.por[p.id].faltan : 0) }));
-    const pend = semanas.filter(w => w.debe > 0), ult = pend.length ? pend[pend.length - 1].viernes : '';
-    /* el ingreso cuenta en el mes en que termina la semana: si se cobra antes de ese viernes y el viernes cae en otro mes, se guarda con esa fecha */
-    return { t, pagado, semanas, personas, semana: semanas.find(w => w.id === L) || { id: L, viernes: sumaDias(L, 4), por: {}, n: 0, debe: 0 }, debe: suma(personas, p => p.debe), listo: pend.some(w => w.viernes <= H), fecha: ult && mesDe(ult) > mesDe(H) ? ult : H };
+    /* cada persona lleva su cuenta: qué semanas debe y desde cuándo se le puede cobrar */
+    const personas = t.personas.map(p => { const l = semanas.filter(w => w.por[p.id] && w.por[p.id].debe > 0).map(w => ({ id: w.id, viernes: w.viernes, ...w.por[p.id] })); return { ...p, semanas: l, debe: suma(l, w => w.debe), faltan: suma(l, w => w.faltan), listo: l.some(w => w.viernes <= H) }; });
+    return { t, pagado, semanas, personas, semana: semanas.find(w => w.id === L) || { id: L, viernes: sumaDias(L, 4), por: {}, n: 0 }, debe: suma(personas, p => p.debe) };
   }
+  /* el ingreso cuenta en el mes en que termina la semana: si se cobra antes de ese viernes y el viernes cae en otro mes, se guarda con esa fecha */
+  const fechaCobro = (l, H) => { const v = l.map(w => w.viernes).sort().pop(); return v && mesDe(v) > mesDe(H) ? v : H; };
 
   /* ---------- inversión ---------- */
   /* D.inv guarda los bloques desde el mes ancla, uno por mes. La ganancia no es ingreso hasta que se registra un retiro. */
@@ -286,6 +287,6 @@
     return { lista, camino: lista.find(x => !x.hecho && x.vence > H) || null, listas: lista.filter(x => !x.hecho && x.vence <= H && x.pesos > 0), ts: v.ts || 0, error: v.error || '' };
   }
 
-  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, parcial, mesIni, primerMes, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion, ahorro, reglaSobra, partir, sobrantes, marcaDe, normal, sumaDias, lunes, trayectos };
+  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, parcial, mesIni, primerMes, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion, ahorro, reglaSobra, partir, sobrantes, marcaDe, normal, sumaDias, lunes, trayectos, fechaCobro };
   if (typeof module !== 'undefined') module.exports = raiz.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);

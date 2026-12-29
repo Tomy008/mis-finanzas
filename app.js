@@ -106,7 +106,7 @@ function textoAviso(a) {
     case 'atrasada': return ['calendar-blank', `La cuota de ${esc(x.d.nombre)} era el ${fLarga(x.vence)}`, `Faltan ${P(x.falta)}`, bt('abonar', 'Abonar', { c: 'c', id: x.d.id })];
     case 'tarjeta': return ['credit-card', a.k.vencida ? `El pago de ${esc(nTj())} venció el ${fLarga(a.k.limite)}` : `Paga ${esc(nTj())} hasta el ${fLarga(a.k.limite)}`, `${P(a.k.extracto)} del extracto${a.k.vencida ? '' : a.k.dias ? `, ${pl(a.k.dias, 'día')}` : ', es hoy'}`, bt('pagarTarjeta', 'Pagar', { c: 'c' })];
     case 'fijo': return ['receipt', x.f.medio === 'tarjeta' ? `¿Ya te cobraron ${esc(x.f.nombre)}?` : `¿Ya pagaste ${esc(x.f.nombre)}?`, `${P(x.f.monto)}, era el ${fLarga(x.vence)}`, bt('pagarFijo', 'Sí', { c: 'c', id: x.f.id })];
-    case 'cobro': return ['car', `Te deben ${P(x.debe)} de trayectos`, nombres(x.personas.filter(p => p.debe).map(p => `${esc(p.n)} ${P(p.debe)}`)), bt('cobrar', 'Cobrar', { c: 'c' })];
+    case 'cobro': return ['car', `${esc(x.n)} te debe ${P(x.debe)}`, pl(x.faltan, 'trayecto'), bt('cobrar', 'Cobrar', { c: 'c', id: x.id })];
     case 'ganancia': return ['chart-line-up', `Tu ganancia de ${nMes(x.m)} ya está`, `${P(x.pesos)}. Dime cuánto retiras`, bt('retirar', 'Retirar', { c: 'c', v: x.m })];
     case 'sobra': return ['coins', `Te sobraron ${P(x.monto)} en ${nMes(x.m)}`, [x.ahorro && `${P(x.ahorro)} para ${esc(x.obj.nombre)}`, x.abono && `${P(x.abono)} para ${esc(x.deuda.nombre)}`].filter(Boolean).join(' y '), bt('repartirSobra', 'Repartir', { c: 'c', v: x.m })];
     case 'prueba': return ['flag-pennant', `${may(nMes(act()))} es de prueba`, `El ${fLarga(ini())} empiezas de cero`, bt('borrarPruebas', 'Borrar', { c: 'c' })];
@@ -121,7 +121,7 @@ function bloqueAvisos(c) {
   if (ant >= C.mesDe(ini()) && D.cfg.cierreVisto !== ant && D.mov.some(x => C.mesDe(x.fecha) === ant && x.fecha >= ini())) l.push({ t: 'cierre', n: 0, m: ant });
   if (LOCAL && !c.prueba && D.mov.length >= 8) { const h = D.cfg.copia ? C.difDias(D.cfg.copia, C.hoy()) : 0; if (!D.cfg.copia || h >= 14) l.push({ t: 'copia', n: 0, hace: h }); }
   if (!c.prueba) for (const x of C.sobrantes(D, C.hoy()).slice(0, 1)) l.unshift({ t: 'sobra', n: 0, x });
-  const tr = C.trayectos(D, C.hoy()); if (tr?.listo) l.unshift({ t: 'cobro', n: 0, x: tr });
+  for (const x of (C.trayectos(D, C.hoy())?.personas || []).filter(p => p.listo).reverse()) l.unshift({ t: 'cobro', n: 0, x });
   for (const x of C.inversion(D, C.hoy())?.listas || []) l.unshift({ t: 'ganancia', n: 0, x });
   if (!l.length) return ''; const v = S.avisos ? l : l.slice(0, 3);
   return `<section class="avisos" aria-label="Avisos">${v.map(a => { const [i, t, s, b] = textoAviso(a); return `<div class="aviso ${a.n >= 3 ? 'f' : ''}">${I(i)}<p><b>${t}</b><span>${s}</span></p>${b}</div>`; }).join('')}${l.length > 3 && !S.avisos ? `<button class="enlace" data-a="masAvisos">Ver ${pl(l.length - 3, 'aviso')} más</button>` : ''}</section>`;
@@ -160,7 +160,7 @@ function camino(c) {
 const nombres = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' y ' + l.at(-1) : l[0] || '';
 function filaTrayectos(c) {
   if (!c.actual || c.prueba) return ''; const t = C.trayectos(D, C.hoy()), s = t?.semana;
-  return `<section class="sec"><button class="it toca" data-a="trayectos"><span class="ic">${I('car')}</span><span><b>Trayectos</b><small>${!t ? 'Anota a quiénes llevas y cuánto te deben' : `${s.n || 'Nada'} esta semana${t.debe ? `. Por cobrar ${P(t.debe)}` : ''}`}</small></span>${I('caret-right', 's')}</button></section>`;
+  return `<section class="sec"><button class="it toca" data-a="trayectos"><span class="ic">${I('car')}</span><span><b>Trayectos</b><small>${!t ? 'Anota a quiénes llevas y cuánto te deben' : `${s.n || 'Nada'} esta semana${t.debe ? `. ${nombres(t.personas.filter(p => p.debe).map(p => `${esc(p.n)} debe ${P(p.debe)}`))}` : ''}`}</small></span>${I('caret-right', 's')}</button></section>`;
 }
 V.inicio = c => {
   const h = cabecera(c); borrar = h; let r = h.html + bloqueAvisos(c);
@@ -278,7 +278,7 @@ function abrir(t, cuerpo, pie = '', o = {}) {
 }
 function cerrar(y) {
   if (!hoja.open || hoja.classList.contains('sale')) return; hoja.style.transform = ''; if (typeof y === 'number') hoja.style.transform = ''; hoja.classList.add('sale');
-  setTimeout(() => { if (hoja.classList.contains('sale')) { hoja.classList.remove('sale'); hoja.close(); hoja.innerHTML = ''; R = null; Fm = null; volverFoco?.isConnected && volverFoco.focus({ preventScroll: true }); if (alCerrar) { const f = alCerrar; alCerrar = null; f(); } } }, 210);
+  setTimeout(() => { if (hoja.classList.contains('sale')) { hoja.classList.remove('sale'); hoja.close(); hoja.innerHTML = ''; R = null; Fm = null; T = null; volverFoco?.isConnected && volverFoco.focus({ preventScroll: true }); if (alCerrar) { const f = alCerrar; alCerrar = null; f(); } } }, 210);
 }
 hoja.addEventListener('cancel', e => { e.preventDefault(); cerrar(); });
 let fuera = false; // solo cierra si el toque empezó fuera: al enfocar la nota la hoja se encoge y ese mismo toque termina afuera
@@ -438,18 +438,20 @@ const conT = () => ({ ...D, viaje: [...D.viaje.filter(w => w.id !== T.id), { id:
 const rangoT = l => { const v = C.sumaDias(l, 4), a = nMes(l).slice(0, 3), b = nMes(v).slice(0, 3); return a === b ? `${C.diaDe(l)} al ${C.diaDe(v)} ${b}` : `${C.diaDe(l)} ${a} al ${C.diaDe(v)} ${b}`; };
 function abrirT(l, sigue) {
   const c = D.cfg.trayectos; if (!c?.personas?.length) return formTrayectos(); R = Fm = null; const L = C.lunes(C.hoy()), w = D.viaje.find(x => x.id === (l || L)); T = { id: l || L, v: w?.v || c.tarifa, r: structuredClone(w?.r || {}) };
-  const ps = c.personas.filter(p => !p.fuera || T.r[p.id]), dias = DIAS.map((n, d) => [n, C.sumaDias(T.id, d)]), h = C.hoy();
+  const ps = C.trayectos(conT(), C.hoy()).personas.filter(p => !p.fuera || T.r[p.id] || p.debe), dias = DIAS.map((n, d) => [n, C.sumaDias(T.id, d)]), h = C.hoy();
   const cuerpo = `<div class="fila"><button type="button" class="redondo" data-a="semanaT" data-v="-1" aria-label="Semana anterior">${I('caret-left')}</button><b aria-live="polite">${T.id === L ? 'Esta semana, ' : ''}${rangoT(T.id)}</b><button type="button" class="redondo" data-a="semanaT" data-v="1" aria-label="Semana siguiente" ${T.id >= L ? 'disabled' : ''}>${I('caret-right')}</button></div>
 <div class="viajes dias" aria-hidden="true"><span></span>${dias.map(([n, f]) => `<span class="${f === h ? 'hoy' : ''}">${n === 'Miércoles' ? 'X' : n[0]}<small>${C.diaDe(f)}</small></span>`).join('')}</div>
-${ps.map(p => `<div class="viajes" role="group" aria-label="${esc(p.n)}"><p class="p"><b>${esc(p.n)}</b><span class="n" id="t-${p.id}"></span></p>${TRAMOS.map(([a, b], t) => `<span class="tr" aria-hidden="true">${a}<small>${b}</small></span>${dias.map(([n, f], d) => `<button type="button" class="v" data-a="marcaT" data-p="${p.id}" data-k="${d}${t}" aria-label="${esc(p.n)}, ${n.toLowerCase()} ${C.diaDe(f)}, ${a.toLowerCase()} ${b}" ${f > h ? 'disabled' : ''}></button>`).join('')}`).join('')}</div>`).join('')}`;
-  if (sigue && $('.viajes', hoja)) { $('.cuerpo', hoja).innerHTML = cuerpo; } else abrir('Trayectos', cuerpo, `<p class="suave" id="t-nota" aria-live="polite"></p><div style="display:grid;grid-template-columns:1fr 56px;gap:8px">${bt('cobrar', '', { c: 'g p' })}<button type="button" class="b" style="padding:0" data-a="editarT" aria-label="Cambiar personas o valor">${I('pencil-simple')}</button></div>`); refrescarT();
+${ps.map(p => `<div class="viajes" role="group" aria-label="${esc(p.n)}"><div class="p"><p><b>${esc(p.n)}</b><small id="t-${p.id}"></small></p>${bt('cobrar', '', { c: 'c', id: p.id })}</div>${TRAMOS.map(([a, b], t) => `<span class="tr" aria-hidden="true">${a}<small>${b}</small></span>${dias.map(([n, f], d) => `<button type="button" class="v" data-a="marcaT" data-p="${p.id}" data-k="${d}${t}" aria-label="${esc(p.n)}, ${n.toLowerCase()} ${C.diaDe(f)}, ${a.toLowerCase()} ${b}" ${f > h ? 'disabled' : ''}></button>`).join('')}`).join('')}</div>`).join('')}`;
+  if (sigue && $('.viajes', hoja)) { $('.cuerpo', hoja).innerHTML = cuerpo; } else abrir('Trayectos', cuerpo, `<p class="suave" id="t-nota" aria-live="polite"></p>${bt('editarT', 'Cambiar personas o valor')}`); refrescarT();
 }
 function refrescarT() {
-  const x = C.trayectos(conT(), C.hoy()), w = x.semanas.find(w => w.id === T.id), hay = Object.values(T.r).some(o => Object.values(o).some(x.pagado)), antes = x.debe - (w?.debe || 0);
+  const x = C.trayectos(conT(), C.hoy()), w = x.semanas.find(w => w.id === T.id), hay = Object.values(T.r).some(o => Object.values(o).some(x.pagado));
   $$('.v', hoja).forEach(b => { const z = T.r[b.dataset.p]?.[b.dataset.k], pago = !!z && x.pagado(z); b.setAttribute('aria-pressed', !!z); b.classList.toggle('pago', pago); b.innerHTML = z ? I('check', 's') + (pago ? '<span class="vh">pagado</span>' : '') : ''; });
-  for (const p of x.t.personas) { const e = $('#t-' + p.id); if (e) e.textContent = P((w?.por[p.id]?.n || 0) * T.v); }
-  $('#t-nota').textContent = [hay && 'Con borde: ya te lo pagaron.', antes && `De otras semanas te deben ${P(antes)}.`].filter(Boolean).join(' ');
-  const b = $('[data-a=cobrar]', hoja); b.textContent = x.debe ? `Cobrar ${P(x.debe)}` : 'Nada por cobrar'; b.disabled = !x.debe;
+  for (const p of x.personas) {
+    const e = $('#t-' + p.id), b = $(`[data-a=cobrar][data-id="${p.id}"]`, hoja); if (!e) continue; const y = w?.por[p.id], otras = p.debe - (y?.debe || 0);
+    e.textContent = `${y?.n ? pl(y.n, 'trayecto') : 'Sin trayectos'}${otras ? `. Debe ${P(otras)} de otras semanas` : ''}`; b.textContent = p.debe ? `Cobrar ${P(p.debe)}` : 'Al día'; b.disabled = !p.debe;
+  }
+  $('#t-nota').textContent = hay ? 'Con borde: ya te lo pagaron.' : '';
 }
 async function marcaT(e) {
   const { p, k } = e.dataset, z = T.r[p]?.[k]; if (z && C.trayectos(conT(), C.hoy()).pagado(z)) { $('#t-nota').textContent = 'Ese ya te lo pagaron. Para cambiarlo, borra antes ese ingreso en Movimientos.'; return; }
@@ -468,17 +470,21 @@ function formTrayectos() {
       escribir(ops); D.cfg = { ...D.cfg, trayectos: t }; if (w) w.v = x.tarifa; abrirT(); return false;
     } });
 }
-/* lo que pagan entra como un solo ingreso; las marcas guardan su id para saber qué quedó pagado */
+/* cada persona se cobra aparte y puede pagar solo algunas semanas; las marcas guardan el id del ingreso para saber qué quedó pagado */
 let Cb = null;
-function formCobro() {
-  const x = C.trayectos(D, C.hoy()), l = x?.personas.filter(p => p.debe) || []; if (!l.length) return; T = null; Cb = { x, l, on: Object.fromEntries(l.map(p => [p.id, true])) };
-  abrir('¿Quién te pagó?', `<ul class="lista">${l.map(p => `<li><label class="inter"><span><b>${esc(p.n)}</b><small>${pl(p.faltan, 'trayecto')}, ${P(p.debe)}</small></span><input type="checkbox" role="switch" data-cob="${p.id}" checked></label></li>`).join('')}</ul><p class="suave">Entra como ingreso de ${nMes(x.fecha)}. Lo que no te paguen queda pendiente para la próxima.</p>`, `<button type="button" class="b g p" data-a="cobrado"></button>${bt('trayectos', 'Volver a la planilla')}`); textoCobro();
+function formCobro(id) {
+  const d = T ? conT() : D, x = C.trayectos(d, C.hoy()), p = x?.personas.find(p => p.id === id); if (!p?.debe) return; T = null; R = Fm = null; const L = C.lunes(C.hoy()), varias = p.semanas.length > 1; Cb = { p, viaje: d.viaje, pagado: x.pagado, on: Object.fromEntries(p.semanas.map(w => [w.id, true])) };
+  const fila = w => `<span><b>${w.id === L ? 'Esta semana, ' : ''}${rangoT(w.id)}</b><small>${w.dias.map((n, i) => n ? `${DIAS[i].toLowerCase()} ${n}` : '').filter(Boolean).join(', ')}${varias ? `. ${P(w.debe)}` : ''}</small></span>`;
+  abrir(`Cobrar a ${esc(p.n)}`, `<div><p class="suave" style="font-size:17px" id="c-et">Te debe</p><p class="monto" data-max="60" id="c-total"></p><p class="suave" id="c-det"></p></div><ul class="lista">${p.semanas.map(w => varias ? `<li><label class="inter">${fila(w)}<input type="checkbox" role="switch" data-cob="${w.id}" checked></label></li>` : `<li class="it" style="grid-template-columns:1fr auto">${fila(w)}${N(w.debe)}</li>`).join('')}</ul>${varias ? '<p class="suave">Apaga la semana que todavía no te pague.</p>' : ''}`, `<button type="button" class="b g p" data-a="cobrado"></button>${bt('trayectos', 'Ver la planilla')}`); textoCobro();
 }
-const textoCobro = () => { const s = C.suma(Cb.l.filter(p => Cb.on[p.id]), p => p.debe), b = $('[data-a=cobrado]', hoja); b.textContent = s ? `Registrar ${P(s)}` : 'Elige al menos uno'; b.disabled = !s; };
+function textoCobro() {
+  const l = Cb.p.semanas.filter(w => Cb.on[w.id]), s = C.suma(l, w => w.debe), m = $('#c-total'), b = $('[data-a=cobrado]', hoja); queda = Cb.p.debe - s; m.textContent = P(s); encajar(m); $('#c-et').textContent = queda ? 'Te paga ahora' : 'Te debe';
+  $('#c-det').textContent = l.length ? `${pl(C.suma(l, w => w.faltan), 'trayecto')}. ${queda ? `Queda debiendo ${P(queda)}. ` : ''}Entra como ingreso de ${nMes(C.fechaCobro(l, C.hoy()))}.` : 'Elige al menos una semana.'; b.textContent = s ? `Ya me pagó ${P(s)}` : 'Ya me pagó'; b.disabled = !s;
+}
 function cobrado() {
-  const { x } = Cb, l = Cb.l.filter(p => Cb.on[p.id]); if (!l.length) return; const id = nuevoId(), monto = C.suma(l, p => p.debe), y = { id, tipo: 'ingreso', monto, fecha: x.fecha, nota: 'Trayectos de ' + nombres(l.map(p => p.n)), creado: Date.now(), viaje: true };
-  const ws = D.viaje.map(({ id: w, ...d }) => { let hay = false; const q = { ...d, r: Object.fromEntries(Object.entries(d.r || {}).map(([p, o]) => [p, l.some(z => z.id === p) ? Object.fromEntries(Object.entries(o).map(([k, z]) => x.pagado(z) ? [k, z] : (hay = true, [k, id]))) : o])) }; return hay && { c: 'viaje', id: w, d: q }; }).filter(Boolean);
-  Cb = null; escribir([{ c: 'mov', id, d: y }, ...ws], `Ingreso de ${P(monto)} guardado${C.mesDe(x.fecha) === act() ? '' : ` para ${nMes(x.fecha)}`}`); if (C.mesDe(x.fecha) === act() && reparto(y, { ...D, mov: [...D.mov, y] })) return; cerrar();
+  const { p, viaje, pagado, on } = Cb, l = p.semanas.filter(w => on[w.id]); if (!l.length) return; const id = nuevoId(), monto = C.suma(l, w => w.debe), fecha = C.fechaCobro(l, C.hoy()), ya = C.mesDe(fecha) === act(), y = { id, tipo: 'ingreso', monto, fecha, nota: 'Trayectos de ' + p.n, creado: Date.now(), viaje: p.id };
+  const ws = viaje.filter(w => on[w.id]).map(({ id: w, ...d }) => ({ c: 'viaje', id: w, d: { ...d, r: { ...d.r, [p.id]: Object.fromEntries(Object.entries(d.r[p.id]).map(([k, z]) => [k, pagado(z) ? z : id])) } } }));
+  Cb = null; escribir([{ c: 'mov', id, d: y }, ...ws], `${p.n} pagó ${P(monto)}${ya ? '' : `. Cuenta en ${nMes(fecha)}`}`); if (ya && reparto(y, { ...D, mov: [...D.mov, y] })) return; cerrar();
 }
 
 /* ---------- inversión ---------- */
@@ -566,7 +572,7 @@ const A = {
   nuevaMeta: () => formMeta(), editarMeta: e => formMeta(leer('obj', e.dataset.id)), nuevaDeuda: () => formDeuda(), editarDeuda: e => formDeuda(leer('deuda', e.dataset.id)), nuevoFijo: () => formFijo(), editarFijo: e => formFijo(leer('fijo', e.dataset.id)), tarjeta: formTarjeta,
   segF: e => { Fm.v[e.dataset.k] = e.dataset.v; moverSeg(e, e.dataset.v); if (Fm.v.tipo && e.dataset.k === 'tipo') { const a = Fm.campos.find(k => k.k === 'tipo'); a.ayuda = { ahorro: 'Lo apartas y no lo tocas.', emergencia: 'Un fondo con meta total, para imprevistos.', bolsa: 'Una bolsa que gastas desde su tarjeta, sin bajar tu disponible.' }[e.dataset.v]; } setTimeout(() => Fm && pintarForm(), calmado.matches ? 0 : 200); }, guardarF,
   verAhorro: e => verAhorro(e.dataset.id), cuadrar: e => formCuadre(leer('obj', e.dataset.id)), sobra: () => formSobra(), repartirSobra: e => formRepartir(e.dataset.v), dejarSobra: e => { const s = D.cfg.sobra || {}; cfg({ sobra: { ...s, pasa: { ...(s.pasa || {}), [e.dataset.v]: true } } }, `Queda para gastar en ${nMes(act())}`); cerrar(); },
-  trayectos: () => abrirT(), semanaT: e => abrirT(C.sumaDias(T.id, 7 * +e.dataset.v), true), marcaT: e => marcaT(e), cobrar: () => formCobro(), cobrado: () => cobrado(), editarT: () => formTrayectos(),
+  trayectos: () => abrirT(), semanaT: e => abrirT(C.sumaDias(T.id, 7 * +e.dataset.v), true), marcaT: e => marcaT(e), cobrar: e => formCobro(e.dataset.id), cobrado: () => cobrado(), editarT: () => formTrayectos(),
   inversion: () => verInversion(), conectaInv: () => formInversion(), sincroniza: () => sincroniza(true), retirar: e => formRetiro(e.dataset.v),
   tema: e => cfg({ tema: e.dataset.v }), modo: e => { moverSeg(e, e.dataset.v); cfg({ modo: e.dataset.v }); }, aviso: formAviso, captura: guiaCaptura, pegar: async () => { try { const t = await navigator.clipboard.readText(); if (!t.trim()) return; Fm.v.t = t; $('#f-t').value = t; vivoF(); } catch { $('#f-t').focus(); } },
   copia: async () => { try { const d = await PL.use('downloads'), h = C.hoy(); await d.save({ filename: `mis-finanzas-copia-${h}.json`, data: JSON.stringify({ app: 'mis-finanzas', version: 1, fecha: h, datos: { ...db.todo(), cfg: { ajustes: { ...D.cfg, copia: h }, ...(D.inv.url ? { inversion: D.inv } : {}) } } }) }); cfg({ copia: h }, 'Copia guardada'); } catch (e) { if (e?.code !== 'declined') avisar('No pude guardar la copia'); } },

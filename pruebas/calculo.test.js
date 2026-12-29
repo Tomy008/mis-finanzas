@@ -100,10 +100,10 @@ eq('una bolsa sin clave no se traga los gastos',C.mes({...X,obj:[{id:'b',nombre:
 // trayectos: la semana empieza el lunes y cada uno se cobra aparte
 {eq('lunes',['2026-12-28','2026-12-29','2027-01-01','2027-01-03','2027-01-04'].map(C.lunes),['2026-12-28','2026-12-28','2026-12-28','2026-12-28','2027-01-04']);
 const Y=(viaje,mov=[])=>({...V(),mov,viaje,cfg:{trayectos:{tarifa:3000,personas:[{id:'a',n:'Ana'},{id:'b',n:'Beto'}]}}}),w={id:'2026-12-28',v:3000,r:{a:{'00':1,'01':1,'02':1,'03':1},b:{'10':1}}};
-eq('sin configurar',C.trayectos(V(),'2026-12-29'),null);let t=C.trayectos(Y([w]),'2026-12-29');eq('cuatro en un día',[t.semana.n,t.debe,t.personas.map(p=>[p.faltan,p.debe]),t.listo],[5,15000,[[4,12000],[1,3000]],false]);
-eq('la semana termina en enero: el ingreso es de enero',t.fecha,'2027-01-01');eq('desde el viernes avisa',C.trayectos(Y([w]),'2027-01-01').listo,true);eq('si cobra después, la fecha es ese día',C.trayectos(Y([w]),'2027-01-04').fecha,'2027-01-04');
-eq('semana dentro del mes: hoy',C.trayectos(Y([{...w,id:'2027-01-11'}]),'2027-01-13').fecha,'2027-01-13');
-const pago={...mv('ingreso',12000,'2027-01-01'),id:'pg'},w2={...w,r:{a:{'00':'pg','01':'pg','02':'pg','03':'pg'},b:{'10':1}}};t=C.trayectos(Y([w2],[pago]),'2027-01-01');eq('uno pagó y el otro no',[t.debe,t.personas.map(p=>p.debe),t.semana.n],[3000,[0,3000],5]);
+eq('sin configurar',C.trayectos(V(),'2026-12-29'),null);let t=C.trayectos(Y([w]),'2026-12-29');eq('cuatro en un día',[t.semana.n,t.debe,t.personas.map(p=>[p.faltan,p.debe,p.listo])],[5,15000,[[4,12000,false],[1,3000,false]]]);eq('cuántos por día',t.personas.map(p=>p.semanas[0].dias),[[4,0,0,0,0],[0,1,0,0,0]]);
+eq('la semana termina en enero: el ingreso es de enero',C.fechaCobro(t.personas[0].semanas,'2026-12-29'),'2027-01-01');eq('desde el viernes avisa',C.trayectos(Y([w]),'2027-01-01').personas.map(p=>p.listo),[true,true]);eq('si cobra después, la fecha es ese día',C.fechaCobro(t.personas[0].semanas,'2027-01-04'),'2027-01-04');
+eq('semana dentro del mes: hoy',C.fechaCobro(C.trayectos(Y([{...w,id:'2027-01-11'}]),'2027-01-13').personas[0].semanas,'2027-01-13'),'2027-01-13');
+const pago={...mv('ingreso',12000,'2027-01-01'),id:'pg'},w2={...w,r:{a:{'00':'pg','01':'pg','02':'pg','03':'pg'},b:{'10':1}}};t=C.trayectos(Y([w2],[pago]),'2027-01-01');eq('uno pagó y el otro no',[t.debe,t.personas.map(p=>[p.debe,p.listo,p.semanas.length]),t.semana.n],[3000,[[0,false,0],[3000,true,1]],5]);
 eq('si se borra el ingreso vuelve a deber',C.trayectos(Y([w2]),'2027-01-01').debe,15000);
-t=C.trayectos(Y([w2,{id:'2027-01-04',v:5000,r:{b:{'00':1}}}],[pago]),'2027-01-05');eq('lo pendiente pasa a la otra semana con su valor',[t.debe,t.semana.debe,t.personas[1].faltan,t.listo],[8000,5000,2,true]);}
+t=C.trayectos(Y([w2,{id:'2027-01-04',v:5000,r:{b:{'00':1}}}],[pago]),'2027-01-05');eq('lo pendiente pasa a la otra semana con su valor',[t.debe,t.personas[1].semanas.map(w=>[w.id,w.debe]),t.personas[1].faltan,t.personas.map(p=>p.listo)],[8000,[['2026-12-28',3000],['2027-01-04',5000]],2,[false,true]]);}
 console.log(ok+' bien, '+mal+' mal');process.exit(mal?1:0);
