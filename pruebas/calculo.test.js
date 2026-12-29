@@ -93,4 +93,17 @@ const q=Z({cfg:{sobra:{pasa:{'2026-12':true}}}});eq('dejarlo para gastar',[C.sob
 const pasado=Z({cfg:{reglas:{arrastrarSobrante:true}}},[mv('gasto',9e5,'2026-12-30')]);eq('si te pasas no hay reparto ni deuda del mes parcial',[C.sobrantes(pasado,'2027-01-01').length,C.mes(pasado,'2027-01','2027-01-01').arrastre],[0,0]);
 const bol=Z({obj:[{id:'aho',nombre:'aho',tipo:'ahorro',hist:{'2026-12':20},desde:'2026-12'},{id:'b',nombre:'b',tipo:'bolsa',cat:'rec',hist:{'2026-12':10},desde:'2026-12'}]});eq('lo que quedó en una bolsa también sobra',C.sobrantes(bol,'2027-01-01')[0].monto,300000);
 eq('archivados no reciben',C.reglaSobra(Z({obj:[{id:'aho',nombre:'aho',tipo:'ahorro',hist:{},desde:'2026-12',hasta:'2026-12'}],deuda:[]})),null);}
+// necesidad o gusto, y gastos juntos por descripción
+{const X={...V(),mov:[mv('ingreso',1e6,'2027-01-02'),mv('gasto',90000,'2027-01-05',{marca:'impulso',nota:'Café'}),mv('gasto',60000,'2027-01-06',{marca:'gusto',nota:' cafe '}),mv('gasto',40000,'2027-01-07',{marca:'necesidad',nota:'Mercado'}),mv('gasto',30000,'2027-01-08',{marca:'necesidad',cat:undefined,fijoId:'s'})]},c=C.mes(X,'2027-01','2027-02-01'),z=C.cierre(X,'2027-01','2027-02-01');
+eq('impulso cuenta como gusto',c.porMarca,{necesidad:70000,gusto:150000});eq('junta por descripción',z.grupos.map(g=>[g.k,g.v,g.n]),[['n:cafe',150000,2],['n:mercado',40000,1],['f:s',30000,1]]);eq('ajuste de gustos',[z.ajuste.tipo,z.ajuste.n,z.ajuste.tope],['gusto',2,120000]);
+eq('una bolsa sin clave no se traga los gastos',C.mes({...X,obj:[{id:'b',nombre:'b',tipo:'bolsa',hist:{'2027-01':10},desde:'2027-01'}]},'2027-01','2027-01-20').objetivos[0].usado,0);}
+// trayectos: la semana empieza el lunes y cada uno se cobra aparte
+{eq('lunes',['2026-12-28','2026-12-29','2027-01-01','2027-01-03','2027-01-04'].map(C.lunes),['2026-12-28','2026-12-28','2026-12-28','2026-12-28','2027-01-04']);
+const Y=(viaje,mov=[])=>({...V(),mov,viaje,cfg:{trayectos:{tarifa:3000,personas:[{id:'a',n:'Ana'},{id:'b',n:'Beto'}]}}}),w={id:'2026-12-28',v:3000,r:{a:{'00':1,'01':1,'02':1,'03':1},b:{'10':1}}};
+eq('sin configurar',C.trayectos(V(),'2026-12-29'),null);let t=C.trayectos(Y([w]),'2026-12-29');eq('cuatro en un día',[t.semana.n,t.debe,t.personas.map(p=>[p.faltan,p.debe]),t.listo],[5,15000,[[4,12000],[1,3000]],false]);
+eq('la semana termina en enero: el ingreso es de enero',t.fecha,'2027-01-01');eq('desde el viernes avisa',C.trayectos(Y([w]),'2027-01-01').listo,true);eq('si cobra después, la fecha es ese día',C.trayectos(Y([w]),'2027-01-04').fecha,'2027-01-04');
+eq('semana dentro del mes: hoy',C.trayectos(Y([{...w,id:'2027-01-11'}]),'2027-01-13').fecha,'2027-01-13');
+const pago={...mv('ingreso',12000,'2027-01-01'),id:'pg'},w2={...w,r:{a:{'00':'pg','01':'pg','02':'pg','03':'pg'},b:{'10':1}}};t=C.trayectos(Y([w2],[pago]),'2027-01-01');eq('uno pagó y el otro no',[t.debe,t.personas.map(p=>p.debe),t.semana.n],[3000,[0,3000],5]);
+eq('si se borra el ingreso vuelve a deber',C.trayectos(Y([w2]),'2027-01-01').debe,15000);
+t=C.trayectos(Y([w2,{id:'2027-01-04',v:5000,r:{b:{'00':1}}}],[pago]),'2027-01-05');eq('lo pendiente pasa a la otra semana con su valor',[t.debe,t.semana.debe,t.personas[1].faltan,t.listo],[8000,5000,2,true]);}
 console.log(ok+' bien, '+mal+' mal');process.exit(mal?1:0);
