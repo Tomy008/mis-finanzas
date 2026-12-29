@@ -275,7 +275,8 @@ function cerrar(y) {
   setTimeout(() => { if (hoja.classList.contains('sale')) { hoja.classList.remove('sale'); hoja.close(); hoja.innerHTML = ''; R = null; Fm = null; volverFoco?.isConnected && volverFoco.focus({ preventScroll: true }); if (alCerrar) { const f = alCerrar; alCerrar = null; f(); } } }, 210);
 }
 hoja.addEventListener('cancel', e => { e.preventDefault(); cerrar(); });
-hoja.addEventListener('click', e => { if (e.target === hoja) cerrar(); });
+let fuera = false; // solo cierra si el toque empezó fuera: al enfocar la nota la hoja se encoge y ese mismo toque termina afuera
+hoja.addEventListener('pointerdown', e => { fuera = e.target === hoja; }); hoja.addEventListener('click', e => { if (e.target === hoja && fuera) cerrar(); fuera = false; });
 { let y0 = 0, t0 = 0, dy = 0, id = null; // arrastrar para cerrar, con velocidad y resistencia hacia arriba
   hoja.addEventListener('pointerdown', e => { if (id !== null || !e.target.closest('.asa') || e.target.closest('button')) return; id = e.pointerId; y0 = e.clientY; t0 = Date.now(); dy = 0; hoja.style.transition = 'none'; hoja.setPointerCapture(id); });
   hoja.addEventListener('pointermove', e => { if (e.pointerId !== id) return; dy = e.clientY - y0; hoja.style.transform = `translateY(${dy > 0 ? dy : -Math.sqrt(-dy) * 1.5}px)`; });
