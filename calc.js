@@ -60,15 +60,16 @@
     for (let i = 1; i <= 3; i++) { const v = ingresosDe(D, sumaMes(m, -i)); if (v > 0 && !parcial(D, sumaMes(m, -i))) l.push(v); }
     return l.length ? Math.round(suma(l) / l.length) : ingresosDe(D, m);
   }
-  function proyectar(D, d, m, base, prom) {
+  /* cj: la cajita donde se juntan los abonos. Sus rendimientos también bajan lo que falta. */
+  function proyectar(D, d, m, base, prom, ini0, gano, cj) {
     const r = (d.interes || 0) / 100, puntos = [];
-    const s0 = saldoInicio(D, d, m), ab = abonosDe(D, d, m), cuota = cuotaDe(d, s0, m, base);
+    const s0 = ini0 ?? saldoInicio(D, d, m), ab = abonosDe(D, d, m) + (gano || 0), cuota = cuotaDe(d, s0, m, base), rm = cj ? Math.pow(1 + cj.ea / 100, 1 / 12) - 1 : 0;
     puntos.push({ mes: m, saldo: Math.max(0, s0 - ab), pago: 0 });
-    let s = Math.max(0, s0 - Math.max(ab, cuota)), k = m, fin = s <= 0 ? m : null;
+    let s = Math.max(0, s0 - Math.max(ab, cuota)), k = m, fin = s <= 0 ? m : null, en = cj ? cj.exacto + Math.max(0, cuota - ab) : 0;
     for (let i = 1; i <= 360 && s > 0; i++) {
       k = sumaMes(k, 1); const ini = Math.round(s * (1 + r));
       const p = d.modo === 'plazo' ? cuotaDe(d, ini, k, 0) : Math.min(ini, Math.round(prom * pctEn(d.hist, k) / 100));
-      const s2 = Math.max(0, ini - p);
+      const gana = Math.round(en * rm), s2 = Math.max(0, ini - p - gana); en += p + gana;
       if (p <= 0 || s2 >= s) return { puntos, fin: null, noBaja: prom > 0 || d.modo === 'plazo', sinBase: d.modo !== 'plazo' && !prom };
       if (puntos.length < 61) puntos.push({ mes: k, saldo: s2, pago: p });
       s = s2; if (s <= 0) fin = k;
@@ -83,11 +84,13 @@
   /* Interés diario compuesto, (1 + E.A.)^(1/365) - 1, sobre lo que había al cerrar el día anterior y redondeado a centavos.
      Lo que entra hoy rinde desde mañana. o.tasas: [{d, ea}] guarda cada cambio; o.ajustes: [{f, v}] corrige contra el saldo real. */
   const indice = f => Date.parse(f + 'T00:00Z') / 864e5, centavos = x => Math.round(x * 100) / 100;
-  function ahorro(D, o, H) {
-    D = reales(D, mesDe(H));
-    const fl = D.mov.filter(x => x.tipo === 'aporte' && x.objId === o.id || x.tipo === 'gasto' && x.origen === o.id).map(x => [x.real || x.fecha, x.tipo === 'aporte' ? x.monto : -x.monto]).filter(x => x[0] <= H);
+  const ahorro = (D, o, H) => cajita(reales(D, mesDe(H)).mov.filter(x => x.tipo === 'aporte' && x.objId === o.id || x.tipo === 'gasto' && x.origen === o.id).map(x => [x.real || x.fecha, x.tipo === 'aporte' ? x.monto : -x.monto]), o, H);
+  /* la cajita de una deuda recibe los abonos y se vacía al pagarle a la persona ('entrega') */
+  const cajaDeuda = (D, d, H) => cajita(reales(D, mesDe(H)).mov.filter(x => (x.tipo === 'abono' || x.tipo === 'entrega') && x.deudaId === d.id).map(x => [x.real || x.fecha, x.tipo === 'abono' ? x.monto : -x.monto]), d, H);
+  function cajita(fl, o, H) {
+    fl = fl.filter(x => x[0] <= H);
     const aj = (o.ajustes || []).filter(a => a.f <= H), puesto = (o.inicial || 0) + suma(fl, x => x[1]), tasas = (o.tasas || []).filter(t => t.d <= H).sort((a, b) => a.d < b.d ? -1 : 1);
-    if (!tasas.length) { const v = suma(aj, a => a.v); return { total: Math.round(puesto + v), exacto: puesto + v, puesto, rinde: Math.round(v), dia: 0, ea: 0 }; }
+    if (!tasas.length) { const v = suma(aj, a => a.v); return { total: Math.round(puesto + v), exacto: puesto + v, puesto, rinde: Math.round(v), ganado: v, dia: 0, ea: 0 }; }
     const i0 = indice(tasas[0].d), n = indice(H), e = {}, c = {}, diaria = t => Math.pow(1 + t.ea / 100, 1 / 365) - 1; let s = o.inicial || 0, rinde = 0, k = 0;
     for (const [f, v] of fl) { const i = Math.max(i0, indice(f)); e[i] = (e[i] || 0) + v; }
     for (const a of aj) { const i = Math.max(i0, indice(a.f)); c[i] = (c[i] || 0) + a.v; }
@@ -96,7 +99,42 @@
       if (i > i0 && s > 0) { const x = centavos(s * diaria(tasas[k])); s = centavos(s + x); rinde += x; }
       s = centavos(s + (e[i] || 0) + (c[i] || 0)); rinde += c[i] || 0;
     }
-    return { total: Math.round(s), exacto: s, puesto, rinde: Math.round(rinde), dia: centavos(Math.max(0, s) * diaria(tasas[k])), ea: tasas[k].ea };
+    return { total: Math.round(s), exacto: s, puesto, rinde: Math.round(rinde), ganado: centavos(rinde), dia: centavos(Math.max(0, s) * diaria(tasas[k])), ea: tasas[k].ea };
+  }
+
+  /* Con cuánto se estima un mes: el promedio de los últimos completos. Mientras no haya ninguno, lo más alto entre lo de este mes,
+     lo del mes parcial en que se empezó y el ingreso fijo: lo que va del mes, solo, daría fechas absurdas. */
+  function ritmo(D, m) {
+    const p = sumaMes(m, -1); for (let i = 1; i <= 3; i++) { const k = sumaMes(m, -i); if (ingresosDe(D, k) > 0 && !parcial(D, k)) return { v: ingresoPromedio(D, m), firme: true }; }
+    return { v: Math.max(ingresosDe(D, m), parcial(D, p) ? ingresosDe(D, p) : 0, reglasDe(D).ingresoEsperado || 0), firme: false };
+  }
+  /* Cuándo llega a su meta total apartando pct de cada ingreso. Los rendimientos se componen cada mes. */
+  function llegada(D, x, m, pct) {
+    const o = x.o, meta = o.metaTotal || 0; if (!meta || o.tipo === 'bolsa') return null; const { v: prom, firme } = ritmo(D, m); if (x.exacto >= meta) return { listo: true, prom };
+    const ap = Math.round(prom * pct / 100), rm = Math.pow(1 + (x.ea || 0) / 100, 1 / 12) - 1; let s = x.exacto + Math.max(0, Math.round(x.base * pct / 100) - x.apartado), k = m; if (s >= meta) return { fin: m, prom, ap, firme };
+    for (let i = 1; i <= 600; i++) { k = sumaMes(k, 1); const s2 = s * (1 + rm) + ap; if (s2 <= s) return { fin: null, prom, ap }; s = s2; if (s >= meta) return { fin: k, prom, ap, firme }; }
+    return { fin: null, lejos: true, prom, ap };
+  }
+
+  /* ---------- la plata de cada lugar ---------- */
+  /* cfg.cuadre = {f, ts, ef, cu, hist:[{f, dif}]}: lo que había en efectivo y en la cuenta en el último cuadre. Desde ahí se suma y se resta lo que se
+     anota después. Lo anotado tarde, con fecha anterior al cuadre, no mueve el saldo: el cuadre ya lo traía. Las cajitas van aparte. */
+  const lugar = m => m === 'efectivo' ? 'ef' : 'cu';
+  function mueve(x) {
+    const l = lugar(x.medio);
+    if (x.tipo === 'ingreso') return [l, x.monto];
+    if (x.tipo === 'gasto') return x.origen || x.medio === 'tarjeta' ? null : [l, -x.monto];
+    return x.tipo === 'aporte' || x.tipo === 'abono' || x.tipo === 'pagotarjeta' ? [l, -x.monto] : null;
+  }
+  function plata(D, H) {
+    const q = D.cfg && D.cfg.cuadre; if (!q) return null; const v = { ef: q.ef || 0, cu: q.cu || 0 };
+    for (const x of D.mov) {
+      if ((x.creado || 0) <= q.ts || (x.real || x.fecha) < q.f) continue;
+      if (x.tipo === 'traslado') { const l = lugar(x.medio); v[l] -= x.monto; v[l === 'ef' ? 'cu' : 'ef'] += x.monto; continue; }
+      const e = mueve(x); if (e) v[e[0]] += e[1];
+    }
+    const k = tarjeta(D, H), dom = sumaDias(H, -new Date(H + 'T00:00Z').getUTCDay());
+    return { ...v, total: v.ef + v.cu, tarjeta: k ? k.total : 0, f: q.f, toca: q.f < dom };
   }
 
   /* ---------- lo que sobra ---------- */
@@ -148,18 +186,19 @@
         return { o, pct, meta, apartado: meta, falta: 0, reserva: meta, usado, queda: meta - usado, excede: Math.max(0, usado - meta) };
       }
       const apartado = suma(M.filter(x => x.tipo === 'aporte' && !x.sobra && x.objId === o.id), x => x.monto), a = prof ? {} : ahorro(D, o, m < act ? fecha(m, 31) : H);
-      return { o, pct, meta, apartado, falta: Math.max(0, meta - apartado), reserva: Math.max(meta, apartado), ...a };
+      return { o, pct, meta, base, apartado, falta: Math.max(0, meta - apartado), reserva: Math.max(meta, apartado), ...a };
     });
 
-    const prom = ingresoPromedio(D, m);
+    const prom = ritmo(D, m).v;
     const deudas = D.deuda.filter(d => activo(d, m)).map(d => {
-      const ini = saldoInicio(D, d, m), todo = abonosDe(D, d, m), abonado = todo - suma(M.filter(x => x.tipo === 'abono' && x.sobra && x.deudaId === d.id), x => x.monto), saldo = Math.max(0, ini - todo);
+      const caja = (d.tasas || []).length || (d.ajustes || []).length ? cajaDeuda(D, d, m < act ? fecha(m, 31) : H) : null, neto = c => Math.max(0, Math.round(c.ganado - (d.rBase || 0)));
+      const bruto0 = saldoInicio(D, d, m), g1 = caja ? neto(caja) : 0, g0 = caja ? Math.min(g1, neto(cajaDeuda(D, d, fecha(sumaMes(m, -1), 31)))) : 0, ini = Math.max(0, bruto0 - g0), todo = abonosDe(D, d, m), abonado = todo - suma(M.filter(x => x.tipo === 'abono' && x.sobra && x.deudaId === d.id), x => x.monto), saldo = Math.max(0, bruto0 - g1 - todo), debes = caja ? Math.max(0, bruto0 - g1 - todo + caja.total) : saldo;
       const espera = corto && d.modo === 'plazo', cuota = prueba || espera ? 0 : cuotaDe(d, ini, m, base), falta = Math.max(0, Math.min(saldo, cuota - abonado));
       const vence = d.dia && !(corto && fecha(m, d.dia) < R.inicio) ? fecha(m, d.dia) : fecha(m, 31);
       const vencida = !prueba && d.modo === 'plazo' && d.plazo < H && saldo > 0;
       const atrasada = !vencida && m === act && !!d.dia && falta > 0 && H > vence;
-      return { d, ini, abonado, saldo, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, prox: espera ? cuotaDe(d, saldo, sumaMes(m, 1), 0) : 0, proy: prof || prueba ? null : espera ? proyectar(D, d, sumaMes(m, 1), 0, prom) : proyectar(D, d, m, base, prom) };
-    }).filter(x => x.ini > 0 || x.abonado > 0);
+      return { d, ini, abonado, todo, saldo, caja, debes, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, prox: espera ? cuotaDe(d, saldo, sumaMes(m, 1), 0) : 0, proy: prof || prueba ? null : espera ? proyectar(D, d, sumaMes(m, 1), 0, prom) : proyectar(D, d, m, base, prom, ini, g1 - g0, caja) };
+    }).filter(x => x.ini > 0 || x.abonado > 0 || x.caja && x.caja.total > 0);
 
     const mF = prueba ? mesDe(R.inicio) : m, fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m]) && !(corto && fecha(m, f.dia || 1) < R.inicio && !gastosM.some(g => g.fijoId === f.id))).map(f => {
       const pagos = gastosM.filter(g => g.fijoId === f.id), vence = fecha(mF, f.dia || 1);
@@ -287,6 +326,6 @@
     return { lista, camino: lista.find(x => !x.hecho && x.vence > H) || null, listas: lista.filter(x => !x.hecho && x.vence <= H && x.pesos > 0), ts: v.ts || 0, error: v.error || '' };
   }
 
-  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, parcial, mesIni, primerMes, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion, ahorro, reglaSobra, partir, sobrantes, marcaDe, normal, sumaDias, lunes, trayectos, fechaCobro };
+  raiz.Calc = { REGLAS, dos, mesDe, diaDe, diasMes, sumaMes, difMes, difDias, fecha, hoy, suma, pctEn, activo, reglasDe, enPrueba, parcial, mesIni, primerMes, saldoInicio, cuotaDe, proyectar, ingresosDe, ingresoPromedio, mes, serie, gastoDiario, tarjeta, avisos, cierre, inversion, ahorro, reglaSobra, partir, sobrantes, marcaDe, normal, sumaDias, lunes, trayectos, fechaCobro, cajaDeuda, llegada, ritmo, plata };
   if (typeof module !== 'undefined') module.exports = raiz.Calc;
 })(typeof window !== 'undefined' ? window : globalThis);
