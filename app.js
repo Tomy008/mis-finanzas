@@ -84,7 +84,7 @@ const pct2 = x => String(x).replace('.', ',') + '%';
 const repartoTxt = r => r.obj && r.deuda && r.pct > 0 && r.pct < 100 ? `${r.pct}% a ${esc(r.obj.nombre)} y ${100 - r.pct}% a ${esc(r.deuda.nombre)}` : `todo a ${esc((r.pct ? r.obj : r.deuda).nombre)}`;
 const destinoSobra = c => { const r = C.reglaSobra(D); return r ? `Lo que sobre va ${repartoTxt(r)}.` : c.parcial || C.reglasDe(D).arrastrarSobrante ? `Lo que sobre pasa a ${nMes(C.sumaMes(c.m, 1))}.` : ''; };
 function cabecera(c) {
-  const hay = c.base > 0 || c.arrastre > 0, e = c.prueba && c.base <= 0 ? 'prueba' : !c.actual ? 'pasadoMes' : hay && c.libre < 0 ? 'pasado' : hay ? 'bien' : c.parcial ? 'arranque' : 'sin'; let q, v, p, b = '';
+  const hay = c.base > 0 || c.arrastre > 0 || !!c.plata && c.libre > 0, e = c.prueba && c.base <= 0 ? 'prueba' : !c.actual ? 'pasadoMes' : hay && c.libre < 0 ? 'pasado' : hay ? 'bien' : c.parcial ? 'arranque' : 'sin'; let q, v, p, b = '';
   const pide = bt('puedo', '¿Puedo comprarlo?', { c: 'c', i: 'calculator' });
   if (e === 'bien') { q = 'Puedes gastar hoy'; v = c.diario; p = `Quedan ${N(c.libre)} libres para ${pl(c.dias, 'día')}${c.gastadoHoy ? `. Hoy llevas ${P(c.gastadoHoy)}` : ''}.${c.parcial || c.dias <= 5 ? ` ${destinoSobra(c)}` : ''}`; b = pide; }
   else if (e === 'arranque') { q = 'Llevas gastado'; v = c.gastoTotal; p = `Cuentas desde el ${fLarga(ini())}. Pon la plata que tienes hoy y te digo cuánto puedes gastar por día.`; b = bt('saldo', 'Poner lo que tengo', { c: 'c p' }); }
@@ -138,6 +138,7 @@ function libro(c) {
   const f = (k, t, s, v, ir) => `<li><button class="toca" data-ir="${ir}"><i style="background:var(--s-${k})"></i><span>${t}${s ? `<small>${s}</small>` : ''}</span>${N(v ? -v : 0)}</button></li>`;
   return `<section class="sec"><div class="fila"><h2>Recibiste ${P(c.recibido)}</h2><button class="enlace" data-a="ingreso">${I('plus', 's')}Ingreso</button></div>${partes(c)}<ul class="libro">
 ${f('obj', 'Metas', c.objetivos.length ? c.objetivos.map(o => esc(o.o.nombre)).join(', ') : 'Sin metas todavía', c.rObj, 'plan')}${f('fij', 'Fijos por pagar', c.fijosTotal && !c.fijosPend ? 'Todos pagados' : '', c.rFij, 'plan')}${f('deu', 'Deudas', '', c.rDeu, 'deudas')}${f('gas', 'Gastado', c.rObj && c.objetivos.some(o => o.usado) ? 'Sin contar lo que salió de tu bolsa' : '', c.gastado, 'movimientos')}
+${c.ajuste ? `<li><span><i style="background:var(--suave)"></i><span>Ajuste con tu plata real<small>${c.ajuste > 0 ? 'La tienes y no venía de un ingreso' : 'Salió y no estaba en este mes'}</small></span><b class="n">${c.ajuste > 0 ? '+' : ''}${P(c.ajuste)}</b></span></li>` : ''}
 <li class="total"><span><i style="background:var(--acento-m)"></i><span>${c.libre < 0 ? 'Te pasaste' : 'Libre'}${c.arrastre ? `<small>Incluye ${P(c.arrastre)} del mes anterior</small>` : ''}</span>${N(c.libre)}</span></li></ul></section>`;
 }
 function tarjetaMeta(x) {
@@ -316,7 +317,7 @@ ${p ? bt('aGasto', 'Registrarlo', { c: 'g p' }) : bt('guardarR', R.id ? 'Guardar
   abrir(tituloR(), cuerpo, pie); refrescarR();
 }
 const hipotesis = x => ({ ...D, mov: [...D.mov.filter(m => m.id !== R?.id), x] });
-const deR = () => { const { sugerencias, ...x } = R; if (x.tipo === 'puedo') x.tipo = 'gasto'; if (x.tipo !== 'gasto') { delete x.cat; delete x.marca; } if (!x.cat) delete x.cat; return { ...x, id: x.id || 'nuevo' }; };
+const deR = () => { const { sugerencias, ...x } = R; if (x.tipo === 'puedo') x.tipo = 'gasto'; if (x.tipo !== 'gasto') { delete x.cat; delete x.marca; } if (!x.cat) delete x.cat; return { ...x, id: x.id || 'nuevo', creado: x.creado || Date.now() }; };
 function refrescarR() {
   if (!R) return; const m = $('#r-monto'), e = $('#r-efecto'), b = $('[data-a=guardarR],[data-a=aGasto]', hoja); m.textContent = P(R.monto); m.classList.toggle('cero', !R.monto); encajar(m);
   $$('[data-a=guardarR],[data-a=aGasto]', hoja).forEach(x => x.disabled = !R.monto);
@@ -467,9 +468,10 @@ function cajaSi() {
 let Q = null; // lo que dijo tener mientras busca lo que falta por anotar
 const nLugar = { ef: 'efectivo', cu: 'debito' };
 function seccionPlata(c) {
-  if (!c.actual || c.prueba) return ''; const p = C.plata(D, C.hoy()); if (!p) return '';
+  const p = c.plata; if (!p) return ''; const q = c.quita, l = [[q.tarjeta, 'de ' + esc(nTj())], [q.apartar + q.deudas, 'por apartar'], [q.fijos, 'de fijos por pagar'], [q.bolsas, 'de tu bolsa'], [q.sobra, 'por repartir'], [q.luego, 'que son del otro mes']].filter(x => x[0] > 0).map(([v, t]) => `${P(v)} ${t}`);
+  const son = `Suman ${P(p.total)}${l.length ? `. Menos ${nombres(l)}, ${c.libre < 0 ? `te faltan ${P(-c.libre)}` : `te quedan ${P(c.libre)} libres`}.` : c.libre === p.total ? ', lo mismo que tienes libre.' : '.'}`;
   const t = (n, v, s) => `<button class="toca" data-a="plata"><span>${n}</span>${N(v)}${s ? `<small>${s}</small>` : ''}</button>`;
-  return `<section class="sec"><div class="fila"><h2>Tu plata</h2><button class="enlace" data-a="cuadre">Cuadrar</button></div><div class="plata">${t('Efectivo', p.ef, '')}${t('Cuenta de ahorros', p.cu, p.tarjeta ? `${P(p.tarjeta)} ya son de ${esc(nTj())}` : '')}</div></section>`;
+  return `<section class="sec"><div class="fila"><h2>Tu plata</h2><button class="enlace" data-a="cuadre">Cuadrar</button></div><div class="plata">${t('Efectivo', p.ef, '')}${t('Cuenta de ahorros', p.cu, '')}</div><p class="suave" style="padding-top:8px">${son}</p></section>`;
 }
 function verPlata() {
   R = Fm = null; const p = C.plata(D, C.hoy()); if (!p) return formCuadrar(); const c = calculo(act()), li = (i, t, s, v) => `<li class="it"><span class="ic">${I(i)}</span><span><b>${t}</b>${s ? `<small>${s}</small>` : ''}</span>${N(v)}</li>`;
@@ -480,7 +482,7 @@ function formTraslado() {
   formulario({ titulo: 'Pasar plata', v: { de: 'debito', monto: 0 }, campos: [{ k: 'de', t: 'seg', n: 'Qué hiciste', ops: [['debito', 'Retiré efectivo'], ['efectivo', 'Consigné efectivo']] }, { k: 'monto', t: 'dinero', n: 'Cuánto', req: 'Escribe el monto' }], vivo: x => { const p = C.plata(D, C.hoy()), s = x.monto * (x.de === 'efectivo' ? -1 : 1); return p && x.monto ? `Quedan ${P(p.ef + s)} en efectivo y ${P(p.cu - s)} en la cuenta.` : ''; },
     guardar: x => { escribir([{ c: 'mov', id: nuevoId(), d: { tipo: 'traslado', medio: x.de, monto: x.monto, fecha: C.hoy(), nota: '', creado: Date.now() } }], x.de === 'efectivo' ? 'Consignación anotada' : 'Retiro anotado'); } });
 }
-const opCuadre = (q, dif) => ({ c: 'cfg', id: 'ajustes', d: { ...D.cfg, cuadre: { f: C.hoy(), ts: Date.now() + 1, ef: q.ef, cu: q.cu, hist: [...(D.cfg.cuadre?.hist || []).slice(-11), { f: C.hoy(), dif }] } } });
+const opCuadre = (q, dif) => ({ c: 'cfg', id: 'ajustes', d: { ...D.cfg, cuadre: { f: C.hoy(), ts: Date.now() + 1, ef: q.ef, cu: q.cu, hist: [...(D.cfg.cuadre?.hist || []).slice(0, 1), ...(D.cfg.cuadre?.hist || []).slice(1).slice(-150), { f: C.hoy(), dif }] } } });
 function formCuadrar() {
   const p = C.plata(D, C.hoy()), dif = x => (x.ef || 0) + (x.cu || 0) - (p ? p.total : 0), ay = v => p ? `Según lo anotado: ${P(v)}.` : '';
   formulario({ titulo: p ? 'Cuadre de la semana' : '¿Cuánto tienes hoy?', boton: p ? 'Revisar' : 'Guardar', v: { ef: '', cu: '' }, campos: [{ k: 'ef', t: 'dinero', n: 'En efectivo', ayuda: ay(p?.ef) || 'Billetera, alcancía, lo que tengas en la mano.' }, { k: 'cu', t: 'dinero', n: 'En la cuenta de ahorros', ayuda: `Sin contar las cajitas. ${ay(p?.cu)}`, val: (v, x) => !v && !x.ef && !p ? 'Escribe cuánto tienes' : '' }],
@@ -492,7 +494,7 @@ function pasoCuadre(d2) {
   const p = C.plata(d2, C.hoy()), d = Q.ef + Q.cu - p.total, falta = d < 0; R = Fm = null; Q.d = d; Q.medio = nLugar[(falta ? Q.ef - p.ef < Q.cu - p.cu : Q.ef - p.ef > Q.cu - p.cu) ? 'ef' : 'cu'];
   const u = d2.mov.filter(x => (x.tipo === 'gasto' || x.tipo === 'ingreso') && (x.creado || 0) > D.cfg.cuadre.ts && C.mesDe(x.fecha) >= C.mesDe(D.cfg.cuadre.f)).sort(orden).slice(0, 5), f = (t, a, b) => `<li class="it" style="grid-template-columns:1fr auto"><span><b>${t}</b><small>Según lo anotado: ${P(a)}</small></span>${N(b)}</li>`;
   abrir(falta ? `Te faltan ${P(-d)}` : `Tienes ${P(d)} de más`, `<p style="font-size:17px">${falta ? 'Hay algún gasto sin anotar. Mira lo último que registraste, a ver qué falta.' : 'Puede ser un ingreso sin anotar o un gasto que registraste dos veces.'}</p><ul class="lista">${f('Efectivo', p.ef, Q.ef)}${f('Cuenta de ahorros', p.cu, Q.cu)}</ul>${u.length ? `<div><h2>Lo último que anotaste</h2><ul class="lista">${u.map(x => filaMov(x).replace('data-a="editar"', 'disabled')).join('')}</ul></div>` : ''}`,
-    bt('cuadreAnota', falta ? 'Anotar un gasto' : 'Anotar un ingreso', { c: 'g p' }) + bt('cuadreResto', falta ? `Dejar ${P(-d)} sin identificar` : 'Solo corregir el saldo'));
+    bt('cuadreAnota', falta ? 'Anotar un gasto' : 'Anotar un ingreso', { c: 'g p' }) + bt('cuadreResto', falta ? `Dejar ${P(-d)} sin identificar` : `Sumar ${P(d)} a lo disponible`));
 }
 function sigueCuadre(x, ops, d2) {
   const p = C.plata(d2, C.hoy()), q = Q, d = q.ef + q.cu - p.total; if (d) { escribir(ops); return pasoCuadre(d2); }
@@ -500,7 +502,7 @@ function sigueCuadre(x, ops, d2) {
 }
 function cuadreResto() {
   const q = Q, d = q.d, ops = d < 0 ? [{ c: 'mov', id: nuevoId(), d: { tipo: 'gasto', monto: -d, marca: 'gusto', medio: q.medio, fecha: C.hoy(), nota: 'Sin identificar', creado: Date.now() } }] : [];
-  escribir([...ops, opCuadre(q, d)], d < 0 ? `Cuadre listo. ${P(-d)} quedan como gasto sin identificar` : 'Cuadre listo'); cerrar();
+  escribir([...ops, opCuadre(q, d)], d < 0 ? `Cuadre listo. ${P(-d)} quedan como gasto sin identificar` : `Cuadre listo. ${P(d)} más disponibles`); cerrar();
 }
 function formFijo(o) {
   formulario({ titulo: o ? 'Editar gasto fijo' : 'Nuevo gasto fijo', v: o ? { ...o, medio: medioId(o.medio) } : { nombre: '', monto: 0, dia: '', medio: 'debito' }, campos: [

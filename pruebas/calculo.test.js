@@ -127,4 +127,21 @@ eq('retirar y consignar',[P([n('traslado',100000,'2027-01-04',{medio:'debito'})]
 eq('lo de antes del cuadre ya estaba',P([mv('gasto',10000,'2027-01-03',{medio:'efectivo',creado:t-5}),n('gasto',10000,'2027-01-02',{medio:'efectivo'}),mv('ingreso',99,'2027-02-01',{medio:'efectivo',creado:t-1})]),[50000,400000]);eq('el mismo día, después del cuadre, cuenta',P([n('gasto',10000,'2027-01-03',{medio:'efectivo'})]),[40000,400000]);
 eq('lo que sobró de diciembre se movió hoy',P([n('aporte',60000,'2026-12-31',{objId:'x',real:'2027-01-04',sobra:'2026-12'})]),[50000,340000]);
 const T=h=>C.plata({...V(),cfg:{cuadre:q}},h).toca;eq('toca cada domingo',['2027-01-03','2027-01-04','2027-01-09','2027-01-10','2027-01-12'].map(T),[false,false,false,true,true]);}
+// con cuadre, lo disponible sale de la plata real
+{const t=1e6,O={id:'a',nombre:'a',tipo:'ahorro',hist:{'2026-12':20},desde:'2026-12'},F={id:'f',nombre:'f',saldo:5e6,desde:'2026-12',modo:'pct',hist:{'2026-12':20}},n=(tipo,monto,fecha,x={})=>mv(tipo,monto,fecha,{creado:10,medio:'debito',...x});
+const B=(cu,mas=[],cfg={},ef=0)=>({...V(),obj:[O],deuda:[F],mov:[n('ingreso',1e6,'2026-12-26'),n('aporte',2e5,'2026-12-26',{objId:'a'}),n('abono',2e5,'2026-12-26',{deudaId:'f'}),n('gasto',50000,'2026-12-28'),...mas],cfg:{cuadre:{f:'2026-12-30',ts:t,ef,cu,hist:[{f:'2026-12-30',dif:0}]},...cfg}}),L=(d,h='2026-12-30')=>C.mes(d,C.mesDe(h),h);
+eq('cuadra: no hay ajuste',[L(B(550000)).libre,L(B(550000)).ajuste],[550000,0]);eq('mil pesos de más en la cuenta aparecen en lo disponible',[L(B(551016)).libre,L(B(551016)).ajuste,L(B(551016)).diario],[551016,1016,275508]);eq('de menos también',L(B(540000)).libre,540000);eq('efectivo más cuenta',L(B(500000,[],{},51016)).libre,551016);
+eq('es la suma si nada tiene dueño',(x=>x.libre===x.plata.total)(L(B(551016))),true);
+const des=[n('gasto',10000,'2026-12-30',{creado:t+5,medio:'efectivo'}),n('gasto',7000,'2026-12-31',{creado:t+6}),n('ingreso',1e5,'2026-12-31',{creado:t+7})],x=L(B(551016,des,{},0),'2026-12-31');eq('ingreso sin repartir: lo por apartar no es libre',[x.plata.total,x.quita.apartar,x.quita.deudas,x.libre],[634016,20000,20000,594016]);
+eq('un gasto con fecha vieja no baja dos veces',L(B(551016,[n('gasto',9000,'2026-12-27',{creado:t+9})])).libre,551016);
+const T={tarjeta:{activa:true,nombre:'T',corte:10,pago:1}},k=L(B(551016,[n('gasto',30000,'2026-12-30',{creado:t+5,medio:'tarjeta'})],T));eq('lo comprado con la tarjeta ya no es libre',[k.plata.total,k.quita.tarjeta,k.libre],[551016,30000,521016]);
+eq('lo de enero que llegó antes no se gasta en diciembre',(c=>[c.plata.total,c.quita.luego,c.libre])(L(B(551016,[n('ingreso',16000,'2027-01-01',{creado:t+5})]))),[567016,16000,551016]);
+// cambio de mes: lo que sobró incluye el ajuste y espera el reparto
+const e=L(B(551016),'2027-01-02');eq('en enero espera el reparto',[C.sobrantes(B(551016),'2027-01-02')[0].monto,e.quita.sobra,e.libre],[551016,551016,0]);eq('diciembre cierra con el ajuste',C.mes(B(551016),'2026-12','2027-01-02').sobro,551016);
+const rep=[n('aporte',275508,'2026-12-31',{objId:'a',sobra:'2026-12',real:'2027-01-02',creado:t+20}),n('abono',275508,'2026-12-31',{deudaId:'f',sobra:'2026-12',real:'2027-01-02',creado:t+21})];eq('repartido: enero en cero',L(B(551016,rep),'2027-01-02').libre,0);
+const pasa={sobra:{pasa:{'2026-12':true}}};eq('dejarlo para gastar: queda disponible',L(B(551016,[],pasa),'2027-01-02').libre,551016);
+// un cuadre de enero que encuentra plata de más cuenta en enero, no en diciembre
+{const d=B(551016,rep);d.mov.push(n('ingreso',1e5,'2027-01-05',{creado:t+30}),n('aporte',2e4,'2027-01-05',{objId:'a',creado:t+31}),n('abono',2e4,'2027-01-05',{deudaId:'f',creado:t+32}));d.cfg.cuadre={f:'2027-01-10',ts:t+99,ef:5000,cu:85000,hist:[{f:'2026-12-30',dif:0},{f:'2027-01-10',dif:30000}]};
+eq('ajuste en su mes',[C.ajusteMes(d,'2026-12'),C.ajusteMes(d,'2027-01'),L(d,'2027-01-12').libre,L(d,'2027-01-12').ajuste],[1016,30000,90000,30000]);eq('en febrero sobra lo que de verdad hay',C.sobrantes(d,'2027-02-01').map(z=>[z.m,z.monto]),[['2027-01',90000]]);}
+eq('la curva termina en lo libre',C.serie(B(551016),'2026-12','2026-12-30').valores[29],551016);eq('sin cuadre nada cambia',C.mes({...B(1),cfg:{}},'2026-12','2026-12-30').libre,550000);}
 console.log(ok+' bien, '+mal+' mal');process.exit(mal?1:0);
