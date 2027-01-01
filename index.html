@@ -22,7 +22,7 @@ obj/{id}: {nombre, tipo:'ahorro'|'emergencia'|'bolsa', hist:{'AAAA-MM':pct}, des
 deuda/{id}: {nombre, saldo, interes(% mensual), modo:'pct'|'plazo', hist:{'AAAA-MM':pct}, plazo, dia, desde, hasta, tasas y ajustes como en obj si los abonos se juntan en una cajita (tasas:[] = no usa), rBase(rendimientos ya descontados del saldo)}
 viaje/{lunes AAAA-MM-DD}: {v(valor por trayecto), r:{persona:{'dt': 1 | id del ingreso}}}. d 0 a 4, lunes a viernes; t 0 a 3: mañana ida, mañana vuelta, tarde ida, tarde vuelta. Pagado = ese ingreso existe
 fijo/{id}: {nombre, monto, dia, medio, desde, hasta, omitir:{'AAAA-MM':true}}
-fijo/manejo es la cuota de manejo de la tarjeta. reglas.inicio es el primer día que cuenta (AAAA-MM-DD): lo anterior es de prueba.
+fijo/manejo es la cuota de manejo de la tarjeta: cuenta con la primera compra del mes con la tarjeta, o todos los meses si tiene siempre:true. reglas.inicio es el primer día que cuenta (AAAA-MM-DD): lo anterior es de prueba.
 cfg/ajustes: {reglas, tarjeta:{activa,nombre,corte,pago,cupo}, trayectos:{tarifa, personas:[{id, n, fuera}]}, tema, modo, cierreVisto, sobra:{activo, obj, deuda, pct, pasa:{'AAAA-MM':true}}, cuadre:{f, ts, ef, cu, hist:[{f, dif}]}}
 cfg/inversion: {url, n, mes, filas:[{d,u,p}], previa, ts, error, sinRetiro:{'AAAA-MM':true}}. mov.inv es el mes de la ganancia retirada. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">

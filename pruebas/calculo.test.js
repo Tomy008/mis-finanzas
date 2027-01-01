@@ -51,7 +51,7 @@ k=C.tarjeta(TM,'2027-01-30');eq('extracto cerrado',[k.extracto,k.ciclo,k.limite,
 eq('avisa 5 días antes',C.avisos(TM,C.mes(TM,'2027-01','2027-01-30'),'2027-01-30').some(a=>a.t==='tarjeta'),true);eq('no avisa a 6',C.avisos(TM,C.mes(TM,'2027-01','2027-01-29'),'2027-01-29').some(a=>a.t==='tarjeta'),false);
 eq('el día límite aún a tiempo',C.tarjeta(TM,'2027-02-04').vencida,false);eq('al otro día vencida',C.tarjeta(TM,'2027-02-05').vencida,true);
 // diciembre de prueba: no cuenta para nada desde enero
-let DP={...D,fijo:[...D.fijo,{id:'manejo',nombre:'Manejo',monto:12000,dia:15,cat:'otros',medio:'tarjeta',desde:'2027-01'}],deuda:[{id:'a',nombre:'A',saldo:800000,desde:'2026-12',modo:'pct',hist:{'2026-12':10},interes:2},{id:'b',nombre:'B',saldo:420000,desde:'2026-12',modo:'plazo',plazo:'2027-06-30',dia:28}],obj:[O('aho',10,{desde:'2026-12',hist:{'2026-12':10}})],cfg:{tarjeta:{activa:true,corte:15,pago:4},reglas:{arrastrarSobrante:true,inicio:'2027-01-01'}}};
+let DP={...D,fijo:[...D.fijo,{id:'manejo',siempre:true,nombre:'Manejo',monto:12000,dia:15,cat:'otros',medio:'tarjeta',desde:'2027-01'}],deuda:[{id:'a',nombre:'A',saldo:800000,desde:'2026-12',modo:'pct',hist:{'2026-12':10},interes:2},{id:'b',nombre:'B',saldo:420000,desde:'2026-12',modo:'plazo',plazo:'2027-06-30',dia:28}],obj:[O('aho',10,{desde:'2026-12',hist:{'2026-12':10}})],cfg:{tarjeta:{activa:true,corte:15,pago:4},reglas:{arrastrarSobrante:true,inicio:'2027-01-01'}}};
 const PR=[mv('gasto',45000,'2026-12-21',{medio:'tarjeta'}),mv('gasto',90000,'2026-12-05',{medio:'tarjeta'}),mv('ingreso',500000,'2026-12-22'),mv('aporte',50000,'2026-12-22',{objId:'aho'}),mv('abono',30000,'2026-12-23',{deudaId:'a'})],SP={...DP,mov:D.mov},CP={...DP,mov:[...PR,...D.mov]};
 let p=C.mes({...DP,mov:PR.slice(0,2)},'2026-12','2026-12-22');eq('prueba sin cuotas ni fijos',[p.prueba,p.compromisos,p.fijosPend,p.rDeu,p.gastoTotal],[true,0,0,0,135000]);eq('prueba lista fijos',p.fijos.map(x=>x.vencido),[false,false,false]);eq('prueba sin avisos',C.avisos(DP,p,'2026-12-31').length,0);
 for(const h of['2027-01-01','2027-01-13','2027-02-01'])for(const m of['2027-01','2027-02'])eq('enero limpio '+m+h,C.mes(CP,m,h),C.mes(SP,m,h));
@@ -159,4 +159,21 @@ const tar=B([N(['gasto',100000,'2026-12-31',{medio:'tarjeta'},4])],{tarjeta:{act
 // el efectivo que pasó cuenta en el cierre de enero
 d=B([...rep,N(['gasto',60000,'2027-01-10',{medio:'efectivo'},20])]);eq('enero cierra con lo que queda del efectivo',[C.mes(d,'2027-01','2027-02-01').sobro,S(d,'2027-02-01'),C.mes(d,'2027-02','2027-02-01').libre],[90000,[],90000]);
 eq('dejarlo todo para gastar',J(B([],{sobra:{pasa:{'2026-12':true}}})).libre,600000);}
+// la cuota de manejo duerme hasta la primera compra del mes con la tarjeta
+{const F={id:'manejo',nombre:'Manejo',monto:12000,dia:15,medio:'tarjeta',desde:'2027-01'},T=(monto,f,x={})=>mv('gasto',monto,f,{medio:'tarjeta',...x}),base=[mv('ingreso',500000,'2026-12-20')];
+const Q=(mov,x={},cfg={})=>({mov:[...base,...mov],obj:[],deuda:[],viaje:[],fijo:[{...F,...x}],cfg:{tarjeta:{activa:true,corte:15,pago:4},reglas:{arrastrarSobrante:true,inicio:'2026-12-01'},...cfg}}),V=(d,m,h)=>{const c=C.mes(d,m,h);return[c.libre,c.fijos.map(x=>x.vence),c.dormidos.length];};
+eq('sin compras no cuenta',V(Q([]),'2027-01','2027-01-01'),[500000,[],1]);
+eq('otros medios no la activan',V(Q([mv('gasto',10000,'2027-01-03'),mv('gasto',5000,'2027-01-03',{medio:'efectivo'})]),'2027-01','2027-01-05'),[485000,[],1]);
+eq('la primera compra la activa',V(Q([T(20000,'2027-01-05'),T(1000,'2027-01-08')]),'2027-01','2027-01-08'),[467000,['2027-01-15'],0]);
+eq('compras de diciembre no la activan en enero',V(Q([T(20000,'2026-12-28')]),'2027-01','2027-01-02'),[480000,[],1]);
+eq('después del corte la cobran el mes siguiente',V(Q([T(20000,'2027-01-20')]),'2027-01','2027-01-20'),[468000,['2027-02-15'],0]);eq('y no avisa de vencida',C.mes(Q([T(20000,'2027-01-20')]),'2027-01','2027-01-20').fijos[0].vencido,false);
+eq('sigue apartada hasta que la cobren',C.mes(Q([T(20000,'2027-01-20')]),'2027-02','2027-02-01').fijos.map(x=>[x.vence,x.pagado]),[['2027-02-15',false]]);
+const co=T(12000,'2027-02-15',{fijoId:'manejo'});eq('cobrada en febrero',[C.mes(Q([T(20000,'2027-01-20'),co]),'2027-02','2027-02-16').fijos.map(x=>x.pagado),C.mes(Q([T(20000,'2027-01-20'),co]),'2027-03','2027-03-01').dormidos.length],[[true],1]);
+eq('cobrada en su mes: el siguiente duerme',V(Q([T(20000,'2027-01-05'),T(12000,'2027-01-15',{fijoId:'manejo'})]),'2027-02','2027-02-01'),[468000,[],1]);
+eq('cobrarla no cambia el libre',C.mes(Q([T(20000,'2027-01-05'),T(12000,'2027-01-15',{fijoId:'manejo'})]),'2027-01','2027-01-15').libre,468000);
+eq('siempre cuenta si así se elige',V(Q([],{siempre:true}),'2027-01','2027-01-01'),[488000,['2027-01-15'],0]);
+eq('otro fijo con tarjeta no duerme',C.mes({...Q([]),fijo:[{...F,id:'sus'}]},'2027-01','2027-01-01').fijos.length,1);
+const s=C.serie(Q([T(20000,'2027-01-05')]),'2027-01','2027-01-06').valores;eq('la gráfica baja el día de la compra',s.slice(3,5),[500000,468000]);
+// en rojo sin haber gastado: faltan, no se pasó
+const R=Q([],{siempre:true});R.mov=[mv('ingreso',5000,'2026-12-20')];const a=C.mes(R,'2027-01','2027-01-01');eq('faltan',[a.libre,a.falta],[-7000,true]);const b=C.mes(Q([mv('gasto',600000,'2027-01-02')]),'2027-01','2027-01-02');eq('se pasó',[b.libre,b.falta],[-100000,false]);}
 console.log(ok+' bien, '+mal+' mal');process.exit(mal?1:0);

@@ -184,6 +184,15 @@
     if (!k || k.clave.some((x, i) => x !== clave[i])) memo.set(D.mov, k = { clave, r: new Map() });
     if (!k.r.has(m)) k.r.set(m, mes(D, m, fecha(m, 31), 1)); return k.r.get(m);
   }
+  /* La cuota de manejo solo cuenta si se usa la tarjeta: se activa con la primera compra del mes. Devuelve el día en que la cobran, o null si sigue dormida.
+     Si esa compra fue después del corte, la cobran al mes siguiente: ese mes sigue apartada hasta que se anote el cobro. */
+  const porUso = f => f.id === 'manejo' && !f.siempre;
+  function cobroManejo(D, f, m) {
+    const ant = sumaMes(m, -1), dia = f.dia || 1, G = D.mov.filter(x => x.tipo === 'gasto' && (x.medio === 'tarjeta' || x.fijoId === f.id) && (mesDe(x.fecha) === m || mesDe(x.fecha) === ant));
+    const compra = z => G.reduce((a, x) => x.fijoId !== f.id && mesDe(x.fecha) === z && (!a || x.fecha < a) ? x.fecha : a, ''), a = activo(f, ant) ? compra(ant) : '', c = compra(m);
+    if (a && diaDe(a) > dia && !G.some(x => x.fijoId === f.id && mesDe(x.fecha) === ant && x.fecha >= a)) return fecha(m, dia);
+    return c ? fecha(diaDe(c) <= dia ? m : sumaMes(m, 1), dia) : G.some(x => x.fijoId === f.id && mesDe(x.fecha) === m) ? fecha(m, dia) : null;
+  }
   function mes(D, m, hoyF, prof, trae) {
     D = reales(D, m); const prueba = enPrueba(D, m), corto = parcial(D, m);
     const R = reglasDe(D), H = hoyF || hoy(), act = mesDe(H);
@@ -227,10 +236,10 @@
       return { d, ini, abonado, todo, saldo, caja, debes, cuota, falta, reserva: Math.max(cuota, abonado), vence, vencida, atrasada, pct: d.modo === 'pct' ? pctEn(d.hist, m) : 0, prox: espera ? cuotaDe(d, saldo, sumaMes(m, 1), 0) : 0, proy: prof || prueba ? null : espera ? proyectar(D, d, sumaMes(m, 1), 0, prom) : proyectar(D, d, m, base, prom, ini, g1 - g0, caja) };
     }).filter(x => x.ini > 0 || x.abonado > 0 || x.caja && x.caja.total > 0);
 
-    const mF = prueba ? mesDe(R.inicio) : m, fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m]) && !(corto && fecha(m, f.dia || 1) < R.inicio && !gastosM.some(g => g.fijoId === f.id))).map(f => {
-      const pagos = gastosM.filter(g => g.fijoId === f.id), vence = fecha(mF, f.dia || 1);
+    const mF = prueba ? mesDe(R.inicio) : m, dormidos = [], fijos = D.fijo.filter(f => activo(f, mF) && !(f.omitir && f.omitir[m]) && !(corto && fecha(m, f.dia || 1) < R.inicio && !gastosM.some(g => g.fijoId === f.id))).map(f => {
+      const pagos = gastosM.filter(g => g.fijoId === f.id), vence = porUso(f) ? cobroManejo(D, f, mF) : fecha(mF, f.dia || 1); if (!vence) { dormidos.push(f); return null; }
       return { f, pagado: pagos.length > 0, pago: suma(pagos, g => g.monto), vence, vencido: !prueba && !pagos.length && m === act && vence < H };
-    }).sort((a, b) => a.vence < b.vence ? -1 : 1);
+    }).filter(Boolean).sort((a, b) => a.vence < b.vence ? -1 : 1);
     const fijosPend = prueba ? 0 : suma(fijos.filter(x => !x.pagado), x => x.f.monto);
     const fijosTotal = prueba ? 0 : suma(fijos, x => x.pagado ? x.pago : x.f.monto);
 
@@ -257,9 +266,11 @@
 
     const porMarca = { necesidad: 0, gusto: 0 }; for (const g of gastosM) porMarca[marcaDe(g)] += g.monto;
     return {
-      m, hoy: H, prueba, parcial: corto, actual: m === act, futuro: m > act, base, recibido, arrastre, objetivos, deudas, fijos, fijosPend, fijosTotal,
+      m, hoy: H, prueba, parcial: corto, actual: m === act, futuro: m > act, base, recibido, arrastre, objetivos, deudas, fijos, dormidos, fijosPend, fijosTotal,
       gastado, gastoTotal: suma(gastosM, g => g.monto), gastadoHoy: suma(gastosM.filter(g => g.fecha === H), g => g.monto),
       rObj, rDeu, rFij: R.fijosDesdeInicio ? fijosPend : 0, libre, repartido, sobro, ajuste, plata: real || null, quita: quita || null, diario, dias, exceso: libre < 0 ? -libre : 0,
+      falta: libre < 0 && libre + suma(gastosM.filter(x => cuenta(x) && !x.fijoId), x => x.monto) < 0, // en rojo aun sin gastar: no alcanza para lo que ya tiene dueño
+     
       compromisos, pctComp, sumaPct, porMarca, prom, nMov: M.length,
       aportado: suma(M.filter(x => x.tipo === 'aporte'), x => x.monto), abonado: suma(M.filter(x => x.tipo === 'abono'), x => x.monto),
       pctGastado: base > 0 ? gastado / base * 100 : 0
